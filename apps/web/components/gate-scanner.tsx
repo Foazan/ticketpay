@@ -79,6 +79,8 @@ export function GateScanner({
   const [nikTyped, setNikTyped] = useState('');
   const [nikNote, setNikNote] = useState<string | null>(null);
   const [nikBusy, setNikBusy] = useState(false);
+  // The ID card camera needs the camera to itself: the QR scanner lets go while it is open.
+  const [cardCamera, setCardCamera] = useState(false);
   const [admitted, setAdmitted] = useState(initialAdmitted);
 
   const send = useCallback(
@@ -170,6 +172,10 @@ export function GateScanner({
       void send('validate', { qr: found.data.trim() });
     };
 
+    if (cardCamera) {
+      setCamera({ state: 'off' });
+      return;
+    }
     (async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
         setCamera({ state: 'unavailable', reason: 'This browser cannot use the camera here (it needs HTTPS or localhost). Use the manual code below.' });
@@ -197,8 +203,9 @@ export function GateScanner({
       cancelled = true;
       cancelAnimationFrame(raf);
       stream.current?.getTracks().forEach((t) => t.stop());
+      stream.current = null;
     };
-  }, [send]);
+  }, [send, cardCamera]);
 
   const submitCode = (e: React.FormEvent) => {
     e.preventDefault();
@@ -351,6 +358,7 @@ export function GateScanner({
                       key={result.ticket.id}
                       holderName={result.ticket.holderName}
                       onResult={setIdCheckMethod}
+                      onCameraChange={setCardCamera}
                       onNik={
                         nikNeeded
                           ? (read) => {

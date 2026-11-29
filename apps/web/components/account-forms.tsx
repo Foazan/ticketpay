@@ -6,6 +6,7 @@ import { useState, type FormEvent } from 'react';
 import { ApiError, apiFetch } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { useHydrated } from '@/lib/use-hydrated';
+import { IdCardCamera } from './id-card-camera';
 import { Button } from './ui';
 
 function Alert({ kind, children }: { kind: 'error' | 'ok'; children: React.ReactNode }) {
@@ -194,20 +195,21 @@ export function NikForm({ account, context = 'account' }: { account: Account; co
   const [busy, setBusy] = useState<'scan' | 'save' | 'remove' | null>(null);
   const [msg, setMsg] = useState<{ kind: 'error' | 'ok'; text: string } | null>(null);
 
-  const scan = async (file: File | undefined) => {
-    if (!file) return;
+  const [camera, setCamera] = useState(false);
+
+  const scan = async (photo: HTMLCanvasElement | File) => {
+    setCamera(false);
     setBusy('scan');
     setMsg(null);
     try {
-      const { readIdText } = await import('@/lib/id-ocr');
-      const { extractNik } = await import('@/lib/id-name-match');
-      const found = extractNik(await readIdText(file));
+      const { readIdCard } = await import('@/lib/id-ocr');
+      const found = (await readIdCard(photo, { cropped: photo instanceof HTMLCanvasElement })).nik;
       if (found) {
         setNik(found.replace(/(\d{4})(?=\d)/g, '$1 '));
         setMsg({ kind: 'ok', text: 'NIK read from the card. Check it against your KTP before saving.' });
-      } else setMsg({ kind: 'error', text: 'The NIK could not be read. Retake the photo flat and without glare, or type it.' });
-    } catch {
-      setMsg({ kind: 'error', text: 'The card reader could not start on this device. Type the NIK instead.' });
+      } else setMsg({ kind: 'error', text: 'The NIK could not be read. Try again with the card filling the frame, in good light without glare on the NIK, or type it.' });
+    } catch (err) {
+      setMsg({ kind: 'error', text: err instanceof Error && err.name === 'IdPhotoError' ? err.message : 'The card reader could not start on this device. Type the NIK instead.' });
     } finally {
       setBusy(null);
     }
@@ -292,10 +294,9 @@ export function NikForm({ account, context = 'account' }: { account: Account; co
               placeholder="16 digits"
               maxLength={22}
             />
-            <label className="inline-flex cursor-pointer items-center rounded-md border border-line px-4 text-label hover:bg-bg-muted">
+            <Button type="button" variant="secondary" className="px-4" onClick={() => setCamera(true)}>
               {busy === 'scan' ? 'Reading…' : 'Scan KTP'}
-              <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => void scan(e.target.files?.[0])} />
-            </label>
+            </Button>
           </div>
           <p className="mt-1 text-caption text-ink-secondary">Scanning reads the card on this device; the photo is not uploaded or stored.</p>
         </div>
@@ -311,6 +312,7 @@ export function NikForm({ account, context = 'account' }: { account: Account; co
       <Button type="submit" disabled={!!busy || !hydrated}>
         {busy === 'save' ? 'Registering…' : 'Register NIK'}
       </Button>
+      {camera && <IdCardCamera title="Scan your KTP" onCapture={(p) => void scan(p)} onClose={() => setCamera(false)} />}
     </form>
   );
 }

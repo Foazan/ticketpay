@@ -120,7 +120,7 @@ createdb ticketpay_test   # once; or: docker exec -it ticketpay-postgres-1 creat
 pnpm test
 ```
 
-The API tests migrate and seed `ticketpay_test`, use Redis database 1, and call the API over HTTP. Set `TEST_DATABASE_URL` or `TEST_REDIS_URL` to change them. 124 tests cover the catalog, authentication, CSRF, rate limiting, orders and quota, idempotency, the Midtrans adapter (against a local fake), webhooks, data isolation, organizer event management and reconciliation, the admin API and simulated refunds, account editing and NIK registration, QR and gate validation with the NIK check, and minting, on-chain redeem and refund cancels (against a Hardhat node the suite starts itself). `pnpm test` first runs 17 unit tests of the ID card reader's name matching and NIK extraction (`apps/web/lib/id-name-match.test.ts`). `pnpm chain:test` runs the 22 contract tests.
+The API tests migrate and seed `ticketpay_test`, use Redis database 1, and call the API over HTTP. Set `TEST_DATABASE_URL` or `TEST_REDIS_URL` to change them. 124 tests cover the catalog, authentication, CSRF, rate limiting, orders and quota, idempotency, the Midtrans adapter (against a local fake), webhooks, data isolation, organizer event management and reconciliation, the admin API and simulated refunds, account editing and NIK registration, QR and gate validation with the NIK check, and minting, on-chain redeem and refund cancels (against a Hardhat node the suite starts itself). `pnpm test` first runs 20 unit tests of the ID card reader: name matching, NIK extraction and the NIK vote (`apps/web/lib/*.test.ts`). `pnpm chain:test` runs the 22 contract tests.
 
 | Test matrix | Covered by |
 |---|---|

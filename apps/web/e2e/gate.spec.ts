@@ -206,16 +206,22 @@ test('gate staff scan the ID card: the name is read on the phone, the NIK is che
     if (r.method() !== 'GET' && !r.url().includes('/v1/gate/')) uploads.push(r.url());
   });
   const scan = page.locator('[data-id-scan]');
-  const reader = page.getByLabel('Scan ID card');
+  /** Opens the card camera and, since the test browser has no camera, chooses the photo instead. */
+  const scanCard = async (button: string, photo: Buffer) => {
+    await page.getByRole('button', { name: button }).click();
+    await expect(page.getByRole('dialog', { name: 'Scan ID card' })).toBeVisible();
+    await page.getByLabel('Choose a photo instead').setInputFiles({ name: 'id.png', mimeType: 'image/png', buffer: photo });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  };
 
   // Someone else's card: the name and the NIK are both flagged.
-  await reader.setInputFiles({ name: 'id.png', mimeType: 'image/png', buffer: await idCardPhoto(page, 'BIMA SANTOSO', NIK.bima) });
+  await scanCard('Scan ID card', await idCardPhoto(page, 'BIMA SANTOSO', NIK.bima));
   await expect(scan).toHaveAttribute('data-id-scan', 'NO_MATCH', { timeout: 90_000 });
   await expect(scan.getByText('Name does not match')).toBeVisible();
   await expect(page.locator('[data-nik-check]')).toHaveAttribute('data-nik-check', 'MISMATCH');
 
   // The holder's card: name and NIK match; the NIK itself is never shown, and staff still confirm.
-  await page.getByLabel('Read another photo').setInputFiles({ name: 'id.png', mimeType: 'image/png', buffer: await idCardPhoto(page, 'RANIA PUTRI', NIK.rania) });
+  await scanCard('Scan again', await idCardPhoto(page, 'RANIA PUTRI', NIK.rania));
   await expect(scan).toHaveAttribute('data-id-scan', 'MATCH', { timeout: 60_000 });
   await expect(scan.getByText('RANIA PUTRI', { exact: true })).toBeVisible();
   await expect(page.locator('[data-nik-check]')).toHaveAttribute('data-nik-check', 'MATCH');
