@@ -29,6 +29,13 @@
       "when": 1795854883289,
       "tag": "0003_account",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795959498016,
+      "tag": "0004_nik",
+      "breakpoints": true
     }
   ]
 }

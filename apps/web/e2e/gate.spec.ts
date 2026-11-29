@@ -42,6 +42,16 @@ async function buyTickets(api: APIRequestContext, quantity: number): Promise<Tic
 // so each account signs in through the form once and later tests reuse its session cookie.
 const sessions = new Map<string, Cookie[]>();
 
+/** The seeded buyers' fictional NIKs (packages/database DEMO_NIKS). */
+const NIK = { rania: '3573014101010001', bima: '3573011203990002' };
+
+/** Types the NIK printed on the card and waits for the server's answer. */
+async function enterNik(page: Page, nik: string, expected: 'MATCH' | 'MISMATCH') {
+  await page.getByLabel('NIK on the card').fill(nik);
+  await page.getByRole('button', { name: 'Check NIK' }).click();
+  await expect(page.locator('[data-nik-check]')).toHaveAttribute('data-nik-check', expected);
+}
+
 async function login(page: Page, email: string, next: string) {
   const saved = sessions.get(email);
   if (saved) {
@@ -106,6 +116,9 @@ test('gate staff scan a QR with the camera, admit once, and a second scan is rej
     // Soundwave requires a photo ID check: Admit stays off until staff confirm it.
     await expect(page.getByRole('button', { name: 'Admit', exact: true })).toBeDisabled();
     await page.getByLabel(/I checked a photo ID/).check();
+    // The buyer registered a NIK, so the one on their KTP must match too.
+    await expect(page.getByRole('button', { name: 'Admit', exact: true })).toBeDisabled();
+    await enterNik(page, '3573 0141 0101 0001', 'MATCH');
     await page.getByRole('button', { name: 'Admit', exact: true }).click();
     await expect(result(page)).toHaveAttribute('data-outcome', 'ADMITTED');
     // The same QR is still in front of the camera.
@@ -139,6 +152,10 @@ test('the manual code works without a camera, and the required ID check cannot b
   const admit = page.getByRole('button', { name: 'Admit', exact: true });
   await expect(admit).toBeDisabled();
   await page.getByLabel(/I checked a photo ID/).check();
+  // Someone else's KTP: the NIK does not match and Admit stays off.
+  await enterNik(page, NIK.bima, 'MISMATCH');
+  await expect(admit).toBeDisabled();
+  await enterNik(page, NIK.rania, 'MATCH');
   await admit.click();
   await expect(result(page)).toHaveAttribute('data-outcome', 'ADMITTED');
   await page.getByRole('button', { name: 'Scan next ticket' }).click();
@@ -159,12 +176,12 @@ test('the manual code works without a camera, and the required ID check cannot b
 });
 
 /** A fictional, KTP-style card rendered in the browser (no real person's data). */
-async function idCardPhoto(page: Page, name: string): Promise<Buffer> {
+async function idCardPhoto(page: Page, name: string, nik: string): Promise<Buffer> {
   const card = await page.context().newPage();
   await card.setContent(`
     <div id="card" style="width:860px;padding:28px 36px;background:#dbeaf7;font:bold 26px Arial,sans-serif;color:#111;line-height:1.55">
       <div style="text-align:center">PROVINSI JAWA TIMUR<br>KOTA MALANG</div>
-      <div style="margin-top:14px">NIK : 3573000000000001</div>
+      <div style="margin-top:14px">NIK : ${nik}</div>
       <div>Nama : ${name}</div>
       <div>Tempat/Tgl Lahir : MALANG, 01-01-2001</div>
       <div>Jenis Kelamin : PEREMPUAN</div>
@@ -176,7 +193,7 @@ async function idCardPhoto(page: Page, name: string): Promise<Buffer> {
   return png;
 }
 
-test('gate staff can read the name from a photo of the ID card, on the phone only', async ({ page }) => {
+test('gate staff scan the ID card: the name is read on the phone, the NIK is checked by the server', async ({ page }) => {
   test.slow(); // the first read loads the OCR engine
   const [ticket] = await buyTickets(buyerApi, 1);
   await openScanner(page);
@@ -189,23 +206,25 @@ test('gate staff can read the name from a photo of the ID card, on the phone onl
     if (r.method() !== 'GET' && !r.url().includes('/v1/gate/')) uploads.push(r.url());
   });
   const scan = page.locator('[data-id-scan]');
-  const reader = page.getByLabel('Read name from ID card');
+  const reader = page.getByLabel('Scan ID card');
 
-  // Someone else's card: flagged.
-  await reader.setInputFiles({ name: 'id.png', mimeType: 'image/png', buffer: await idCardPhoto(page, 'BIMA SANTOSO') });
+  // Someone else's card: the name and the NIK are both flagged.
+  await reader.setInputFiles({ name: 'id.png', mimeType: 'image/png', buffer: await idCardPhoto(page, 'BIMA SANTOSO', NIK.bima) });
   await expect(scan).toHaveAttribute('data-id-scan', 'NO_MATCH', { timeout: 90_000 });
   await expect(scan.getByText('Name does not match')).toBeVisible();
+  await expect(page.locator('[data-nik-check]')).toHaveAttribute('data-nik-check', 'MISMATCH');
 
-  // The holder's card: matches, shows only the name (never the NIK), and staff still confirm.
-  await page.getByLabel('Read another photo').setInputFiles({ name: 'id.png', mimeType: 'image/png', buffer: await idCardPhoto(page, 'RANIA PUTRI') });
+  // The holder's card: name and NIK match; the NIK itself is never shown, and staff still confirm.
+  await page.getByLabel('Read another photo').setInputFiles({ name: 'id.png', mimeType: 'image/png', buffer: await idCardPhoto(page, 'RANIA PUTRI', NIK.rania) });
   await expect(scan).toHaveAttribute('data-id-scan', 'MATCH', { timeout: 60_000 });
   await expect(scan.getByText('RANIA PUTRI', { exact: true })).toBeVisible();
-  await expect(page.getByText('3573000000000001')).toHaveCount(0);
+  await expect(page.locator('[data-nik-check]')).toHaveAttribute('data-nik-check', 'MATCH');
+  await expect(page.getByText(NIK.rania)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Admit', exact: true })).toBeDisabled();
   await page.getByLabel(/I checked a photo ID/).check();
   await page.getByRole('button', { name: 'Admit', exact: true }).click();
   await expect(result(page)).toHaveAttribute('data-outcome', 'ADMITTED');
 
-  // The photo was never sent anywhere: the only writes were the gate check and admission.
+  // The photo was never sent anywhere: the only writes were gate checks (carrying the NIK digits) and admission.
   expect(uploads).toEqual([]);
 });

@@ -1,7 +1,7 @@
 // Minting end-to-end against a real (local Hardhat) chain.
 // Covers: mint only after verified payment, no mint for unpaid or failed payments, one token per ticket
 // under repeated notifications, crash recovery from contract state, custodial ownership and the ticket API.
-import { blockchainTransactions, events, orders, ticketRedemptions, ticketTiers, tickets, users } from '@ticketpay/database';
+import { DEMO_NIKS, blockchainTransactions, events, orders, ticketRedemptions, ticketTiers, tickets, users } from '@ticketpay/database';
 import { and, eq, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { ChainClient } from '../src/chain/chain.client';
@@ -177,7 +177,7 @@ describe('Chain (local Hardhat)', () => {
 
   const admit = async (agent: Awaited<ReturnType<TestContext['login']>>, ticketId: string, action: 'validate' | 'redeem' = 'redeem') => {
     const qr = (await agent.get(`/v1/tickets/${ticketId}/qr`)).body.qr;
-    return (await ctx.login(GATE)).post(`/v1/gate/${action}`).set(csrf).send(action === 'redeem' ? { eventId: regular.eventId, qr, idChecked: true } : { eventId: regular.eventId, qr });
+    return (await ctx.login(GATE)).post(`/v1/gate/${action}`).set(csrf).send(action === 'redeem' ? { eventId: regular.eventId, qr, idChecked: true, nik: DEMO_NIKS.buyer } : { eventId: regular.eventId, qr });
   };
   const redemptionOf = async (ticketId: string) => (await ctx.db.select().from(ticketRedemptions).where(eq(ticketRedemptions.ticketId, ticketId)))[0];
   const onChainStatus = async (tokenId: string) => Number(await node.contract.getFunction('ticketStatus')(BigInt(tokenId)));

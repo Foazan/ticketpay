@@ -1,3 +1,5 @@
+import { nikProblem } from '@ticketpay/shared';
+
 /**
  * Compares the name read from a photo ID (by OCR on the gate staff's phone) with the ticket holder's
  * account name. Pure functions, no I/O. OCR on a laminated card is noisy, so matching is per word and
@@ -111,4 +113,40 @@ export function compareIdName(holderName: string, ocrText: string): IdNameResult
   const found = holder.filter((h) => all.some((w) => sameWord(h, w))).length;
   if (found === holder.length) return { outcome: 'PARTIAL', readName: null };
   return { outcome: 'UNREADABLE', readName: null };
+}
+
+/** Letters OCR commonly reads in place of digits on the NIK line. */
+const LETTER_AS_DIGIT: Record<string, string> = { O: '0', o: '0', D: '0', Q: '0', I: '1', l: '1', '|': '1', i: '1', Z: '2', z: '2', S: '5', s: '5', G: '6', b: '6', T: '7', B: '8' };
+
+/** The first 16-digit window in a run of characters that forms a well-formed NIK. */
+function nikIn(raw: string): string | null {
+  const digits = [...raw].map((c) => (/\d/.test(c) ? c : (LETTER_AS_DIGIT[c] ?? (/[\s.:\-]/.test(c) ? '' : ' ')))).join('');
+  for (const run of digits.split(' ')) {
+    for (let i = 0; i + 16 <= run.length; i++) {
+      const nik = run.slice(i, i + 16);
+      if (!nikProblem(nik)) return nik;
+    }
+  }
+  return null;
+}
+
+/**
+ * The NIK printed on a KTP, from OCR text: the "NIK" line first (label misreads allowed), then any
+ * 16-digit run elsewhere. Returns only a well-formed NIK, or null. The caller sends it to the server
+ * for comparison and never shows or keeps it.
+ */
+export function extractNik(ocrText: string): string | null {
+  const lines = ocrText.split(/\r?\n/);
+  for (const line of lines) {
+    const m = /\bN\s?[I1l|]\s?K\b\s*[:;.=\-]?\s*(.*)$/i.exec(line);
+    if (m) {
+      const nik = nikIn(m[1]);
+      if (nik) return nik;
+    }
+  }
+  for (const line of lines) {
+    const nik = nikIn(line);
+    if (nik) return nik;
+  }
+  return null;
 }

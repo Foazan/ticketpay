@@ -5,7 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { PaymentsService } from '../src/payments/payments.service';
-import { bootTestApp, csrf, type TestContext } from './helpers';
+import { bootTestApp, csrf, registerNik, testNik, type TestContext } from './helpers';
 
 let ctx: TestContext;
 const PASSWORD = 'AkunUji12345';
@@ -110,9 +110,61 @@ describe('password change', () => {
   });
 });
 
+describe('NIK registration', () => {
+  it('checks the format, stores only a fingerprint and the last four digits, and gives one NIK one account', async () => {
+    const { agent, id } = await newBuyer('Sari Wulandari');
+    const nik = testNik();
+    expect((await agent.post('/v1/account/nik').set(csrf).send({ nik })).status).toBe(400); // no consent
+    for (const bad of ['357301150600123', '9973011506001234', '3573011513001234']) {
+      expect((await agent.post('/v1/account/nik').set(csrf).send({ nik: bad, consent: true })).status).toBe(400);
+    }
+    const spaced = nik.replace(/(\d{4})(?=\d)/g, '$1 ');
+    const ok = await agent.post('/v1/account/nik').set(csrf).send({ nik: spaced, consent: true });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ nikLast4: nik.slice(-4) });
+    expect(ok.body.nikRegisteredAt).toBeTruthy();
+    expect(JSON.stringify(ok.body)).not.toContain(nik);
+
+    // Nowhere in the user's row, nor in the audit log, is the full number.
+    const [row] = await ctx.db.select().from(users).where(eq(users.id, id));
+    expect(JSON.stringify(row)).not.toContain(nik);
+    expect(row.nikHmac).toMatch(/^[0-9a-f]{64}$/);
+    const logs = await ctx.db.select().from(auditLogs).where(eq(auditLogs.entityId, id));
+    expect(logs.map((l) => l.action)).toContain('user.nik_registered');
+    expect(JSON.stringify(logs)).not.toContain(nik);
+
+    expect((await agent.post('/v1/account/nik').set(csrf).send({ nik: testNik(), consent: true })).status).toBe(409); // already has one
+    const other = await newBuyer('Calo Satu');
+    const dup = await other.agent.post('/v1/account/nik').set(csrf).send({ nik, consent: true });
+    expect(dup.status).toBe(409);
+    expect(dup.body.message).toMatch(/already registered to another/);
+  });
+
+  it('is required to buy for an event that checks ID, and cannot be removed while such a ticket is unused', async () => {
+    const { agent, email } = await newBuyer('Andi Saputra');
+    const refused = await agent
+      .post('/v1/orders')
+      .set(csrf)
+      .send({ eventSlug: 'soundwave-festival-2026', items: [{ tierId: regularTier, quantity: 1 }], checkoutKey: randomUUID(), buyerName: 'Andi', buyerEmail: email });
+    expect(refused.status).toBe(403);
+    expect(refused.body.message).toMatch(/Register your NIK/);
+
+    await registerNik(agent);
+    const t = await buyOne(agent, email);
+    const blocked = await agent.delete('/v1/account/nik').set(csrf);
+    expect(blocked.status).toBe(409);
+
+    await ctx.db.update(tickets).set({ status: 'CANCELLED' }).where(eq(tickets.id, t.id));
+    const removed = await agent.delete('/v1/account/nik').set(csrf);
+    expect(removed.status).toBe(200);
+    expect(removed.body).toMatchObject({ nikLast4: null, nikRegisteredAt: null });
+  });
+});
+
 describe('gate warning after a rename', () => {
   it('flags a ticket whose holder renamed their account after buying it, but not one bought afterwards', async () => {
     const { agent, email } = await newBuyer('Dewi Anggraini');
+    await registerNik(agent); // Soundwave checks ID
     const before = await buyOne(agent, email);
     await agent.patch('/v1/account').set(csrf).send({ fullName: 'Dewi Lestari' });
     const after = await buyOne(agent, email);

@@ -155,7 +155,7 @@ export function EventForm({ categories, event }: { categories: Category[]; event
           <input type="checkbox" name="requiresIdCheck" defaultChecked={event?.requiresIdCheck} className="mt-1 h-4 w-4 accent-[#0E9AA0]" />
           <span>
             <span className="text-label">Check ID at the gate</span>
-            <span className="block text-ink-secondary">Gate staff compare the ticket holder name with a photo ID. Nothing is photographed or stored.</span>
+            <span className="block text-ink-secondary">Buyers need a registered NIK (one per account), and gate staff compare the name and NIK on their KTP. TicketPay stores no NIK, only a fingerprint.</span>
           </span>
         </label>
         <Button type="submit" disabled={busy || locked}>

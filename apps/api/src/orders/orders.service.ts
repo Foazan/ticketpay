@@ -1,5 +1,5 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { events, merchants, orderItems, orders, payments, ticketTiers, tickets } from '@ticketpay/database';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { events, merchants, orderItems, orders, payments, ticketTiers, tickets, users } from '@ticketpay/database';
 import {
   HOLD_MINUTES,
   computeServiceFee,
@@ -40,6 +40,7 @@ export class OrdersService {
         venue: events.venue,
         posterPath: events.posterPath,
         merchantId: events.merchantId,
+        requiresIdCheck: events.requiresIdCheck,
       })
       .from(events)
       .innerJoin(merchants, eq(events.merchantId, merchants.id))
@@ -73,6 +74,7 @@ export class OrdersService {
         city: event.city,
         venue: event.venue,
         posterPath: event.posterPath,
+        requiresIdCheck: event.requiresIdCheck,
       },
       lines,
       subtotal,
@@ -92,6 +94,14 @@ export class OrdersService {
     if (existing) return { id: existing, created: false };
 
     const quote = await this.quote(input, now);
+    // Events that check ID at the gate sell only to accounts with a registered NIK (one NIK, one account).
+    const [ev] = await this.db.select({ merchantId: events.merchantId }).from(events).where(eq(events.id, quote.event.id));
+    if (quote.event.requiresIdCheck) {
+      const [buyer] = await this.db.select({ nikHmac: users.nikHmac }).from(users).where(eq(users.id, user.id));
+      if (!buyer?.nikHmac) {
+        throw new ForbiddenException('This event checks ID at the gate. Register your NIK on your account before buying tickets.');
+      }
+    }
     const [{ open }] = await this.db
       .select({ open: sql<number>`count(*)`.mapWith(Number) })
       .from(orders)
@@ -100,7 +110,6 @@ export class OrdersService {
       throw new ConflictException('You already have unpaid orders holding tickets. Pay for one or wait for it to expire.');
     }
 
-    const [ev] = await this.db.select({ merchantId: events.merchantId }).from(events).where(eq(events.id, quote.event.id));
     try {
       const id = await this.db.transaction(async (tx) => {
         // Lock tiers in a fixed order to avoid deadlocks between concurrent checkouts.

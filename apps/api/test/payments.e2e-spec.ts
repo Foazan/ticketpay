@@ -22,7 +22,7 @@ import request from 'supertest';
 import { signWebhook, verifyWebhook } from '../src/merchant-webhooks/signing';
 import { WebhookWorker } from '../src/merchant-webhooks/webhook-worker';
 import { PaymentsService } from '../src/payments/payments.service';
-import { bootTestApp, csrf, waitFor, type TestContext } from './helpers';
+import { bootTestApp, csrf, registerNik, waitFor, type TestContext } from './helpers';
 
 let ctx: TestContext;
 let regular: { id: string; price: number; quota: number }; // Soundwave Regular, Rp150.000
@@ -299,6 +299,7 @@ describe('T24: quota cannot be oversold', () => {
         const email = `race${i}@ticketpay.example`;
         const agent = request.agent(ctx.app.getHttpServer());
         await agent.post('/v1/auth/register').set(csrf).send({ email, password: DEMO_PASSWORD, fullName: `Race Buyer ${i}` }).expect(201);
+        await registerNik(agent); // the event checks ID
         return { agent, email };
       }),
     );

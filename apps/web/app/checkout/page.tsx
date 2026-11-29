@@ -1,12 +1,14 @@
-import { parseItemsParam, type PaymentMethod, type Quote } from '@ticketpay/shared';
+import { parseItemsParam, type Account, type PaymentMethod, type Quote } from '@ticketpay/shared';
 import { Info } from 'lucide-react';
 import type { Metadata } from 'next';
+import { NikForm } from '@/components/account-forms';
 import { CheckoutForm } from '@/components/checkout-form';
 import { OrderSummary } from '@/components/order-summary';
 import { ButtonLink, EmptyState } from '@/components/ui';
 import { ApiError, serverFetch } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { requireRole } from '@/lib/require-role';
+import { cookieHeader } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'Checkout' };
 export const dynamic = 'force-dynamic';
@@ -39,6 +41,9 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
     throw err;
   }
   const methods = await serverFetch<Methods>('/v1/payments/methods');
+  // Events that check ID sell only to accounts with a registered NIK; register it here first.
+  const account = quote.event.requiresIdCheck ? await serverFetch<Account>('/v1/account', await cookieHeader()) : null;
+  const needsNik = !!account && !account.nikLast4;
 
   return (
     <div className="container-page grid gap-12 py-12 lg:grid-cols-[1fr_420px]">
@@ -50,13 +55,22 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
             ? 'Demo mode. Payments here are simulated on a labelled demo page. No money moves and no payment provider is contacted.'
             : 'Sandbox mode. This payment runs in Midtrans Sandbox and no real money is charged.'}
         </p>
-        <CheckoutForm
-          eventSlug={quote.event.slug}
-          items={quote.lines.map((l) => ({ tierId: l.tierId, quantity: l.quantity }))}
-          total={quote.total}
-          methods={methods.methods}
-          buyer={{ name: user.fullName, email: user.email }}
-        />
+        {account?.nikLast4 && (
+          <p className="rounded-md border border-line p-4 text-body-sm">
+            This event checks ID at the gate. Bring the KTP with your registered NIK ending in <span className="font-mono">{account.nikLast4}</span>.
+          </p>
+        )}
+        {needsNik ? (
+          <NikForm account={account} context="checkout" />
+        ) : (
+          <CheckoutForm
+            eventSlug={quote.event.slug}
+            items={quote.lines.map((l) => ({ tierId: l.tierId, quantity: l.quantity }))}
+            total={quote.total}
+            methods={methods.methods}
+            buyer={{ name: user.fullName, email: user.email }}
+          />
+        )}
       </div>
       <aside className="lg:sticky lg:top-8 lg:h-fit">
         <OrderSummary

@@ -3,7 +3,7 @@
 import type { IdCheckMethod } from '@ticketpay/shared';
 import { ScanText } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { compareIdName, type IdNameOutcome, type IdNameResult } from '@/lib/id-name-match';
+import { compareIdName, extractNik, type IdNameOutcome, type IdNameResult } from '@/lib/id-name-match';
 import { closeIdReader, readIdText } from '@/lib/id-ocr';
 import { useHydrated } from '@/lib/use-hydrated';
 
@@ -18,12 +18,22 @@ const VIEW: Record<IdNameOutcome, { title: string; tone: string; advice: string 
 };
 
 /**
- * Optional help for the ID check: staff photograph the card and this phone reads the name and
- * compares it with the ticket holder. Only the name is shown; the photo and the rest of the text
- * (the NIK included) are discarded at once and never sent anywhere. Staff still decide, and still
- * compare the photo with the person.
+ * Help for the ID check: staff photograph the card and this phone reads it. The name is compared
+ * with the ticket holder here and shown. The NIK, when `onNik` is given (the holder registered one),
+ * is handed over for the server to compare with the holder's fingerprint; it is never shown. The
+ * photo and the rest of the text are discarded at once. Staff still decide, and still compare the
+ * photo with the person.
  */
-export function IdNameScan({ holderName, onResult }: { holderName: string; onResult: (method: IdCheckMethod) => void }) {
+export function IdNameScan({
+  holderName,
+  onResult,
+  onNik,
+}: {
+  holderName: string;
+  onResult: (method: IdCheckMethod) => void;
+  /** Receives the NIK read from the card, or null when it could not be read. */
+  onNik?: (nik: string | null) => void;
+}) {
   const hydrated = useHydrated();
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -41,6 +51,7 @@ export function IdNameScan({ holderName, onResult }: { holderName: string; onRes
       const result = compareIdName(holderName, text);
       setState({ kind: 'done', result });
       onResult(METHOD[result.outcome]);
+      onNik?.(extractNik(text));
     } catch {
       setState({ kind: 'error' });
       onResult('VISUAL');
@@ -57,7 +68,7 @@ export function IdNameScan({ holderName, onResult }: { holderName: string; onRes
           className={`inline-flex cursor-pointer items-center gap-2 rounded-md border border-line bg-bg-surface px-4 py-2 text-label hover:bg-bg-muted ${busy || !hydrated ? 'pointer-events-none opacity-60' : ''}`}
         >
           <ScanText size={18} aria-hidden />
-          {state.kind === 'idle' ? 'Read name from ID card' : 'Read another photo'}
+          {state.kind === 'idle' ? (onNik ? 'Scan ID card' : 'Read name from ID card') : 'Read another photo'}
         </label>
         <input
           ref={input}
@@ -69,7 +80,9 @@ export function IdNameScan({ holderName, onResult }: { holderName: string; onRes
           disabled={busy || !hydrated}
           onChange={(e) => void onFile(e.target.files?.[0])}
         />
-        <span className="text-caption text-ink-secondary">Optional. The photo is read on this phone, never uploaded or stored.</span>
+        <span className="text-caption text-ink-secondary">
+          {onNik ? 'Reads the name and NIK.' : 'Optional.'} The photo is read on this phone, never uploaded or stored.
+        </span>
       </div>
 
       {busy && (

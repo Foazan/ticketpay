@@ -25,6 +25,7 @@ import {
 import { aliasedTable, and, eq, isNull, lt } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
+import { NikService } from '../auth/nik.service';
 import { ChainClient } from '../chain/chain.client';
 import { DB, type Database } from '../db/db.module';
 import { Queues } from '../queue/queue.module';
@@ -51,6 +52,8 @@ interface TicketContext {
   requiresIdCheck: boolean;
   issuedAt: Date;
   holderNameChangedAt: Date | null;
+  holderNikHmac: string | null;
+  holderNikLast4: string | null;
 }
 
 /** How the scanned or typed value was resolved before the ticket checks. */
@@ -70,6 +73,7 @@ const MESSAGES: Record<GateOutcome, string> = {
   CANCELLED: 'This ticket has been cancelled or refunded.',
   OWNERSHIP_MISMATCH: 'This QR code was not issued to the current ticket holder.',
   ID_CHECK_REQUIRED: 'This event requires an ID check. Compare a photo ID with the holder name, then confirm before admitting.',
+  NIK_MISMATCH: 'The NIK on this ID card is not the ticket holder\'s. Do not admit unless they show their own card.',
 };
 
 const result = (outcome: GateOutcome, extra: Partial<GateResult> = {}): GateResult => ({
@@ -94,6 +98,7 @@ export class GateService {
     private readonly chain: ChainClient,
     private readonly queues: Queues,
     private readonly audit: AuditService,
+    private readonly nik: NikService,
   ) {}
 
   // ---------- QR issuance (buyer side) ----------
@@ -140,7 +145,7 @@ export class GateService {
     const chainOwner = await this.chainOwnerCheck(ctx);
     // The NFT sits somewhere other than the holder's address: the records disagree, so do not admit.
     if (chainOwner === 'MISMATCH') return result('OWNERSHIP_MISMATCH', { method: checked.method, chainOwner });
-    return { ...checked, chainOwner, requiresIdCheck: ctx.requiresIdCheck };
+    return { ...checked, chainOwner, requiresIdCheck: ctx.requiresIdCheck, ...this.nikStatus(ctx, input.nik) };
   }
 
   /**
@@ -152,6 +157,7 @@ export class GateService {
   async redeem(staff: SessionUser, input: GateCheckInput, ip?: string): Promise<GateResult> {
     await this.assertPermitted(staff, input.eventId);
     let admitted: { ticketId: string; redemptionId: string } | null = null;
+    let nikMismatch: { ticketId: string; holderNikLast4?: string } | null = null;
     const outcome = await this.db.transaction(async (tx) => {
       const lookup = await this.lookup(tx, input);
       if (lookup.kind === 'none') return result(lookup.outcome);
@@ -159,9 +165,15 @@ export class GateService {
       if (!ctx) return result('INVALID');
       const checked = this.evaluate(ctx, input.eventId, lookup);
       if (checked.outcome !== 'VALID') return checked;
-      // Enforced here, not only on the screen: nothing is consumed until staff confirm the ID check.
-      if (ctx.requiresIdCheck && input.idChecked !== true) {
-        return result('ID_CHECK_REQUIRED', { method: checked.method, ticket: checked.ticket, requiresIdCheck: true, holderNameChangedAt: checked.holderNameChangedAt });
+      // Enforced here, not only on the screen: nothing is consumed until the ID check is done, and,
+      // when the holder registered a NIK, until the NIK on their card matches it.
+      const nik = this.nikStatus(ctx, input.nik);
+      if (nik.nikCheck === 'MISMATCH') {
+        nikMismatch = { ticketId: ctx.id, holderNikLast4: nik.holderNikLast4 };
+        return result('NIK_MISMATCH', { method: checked.method, ticket: checked.ticket, requiresIdCheck: true, ...nik });
+      }
+      if (ctx.requiresIdCheck && (input.idChecked !== true || nik.nikCheck === 'REQUIRED')) {
+        return result('ID_CHECK_REQUIRED', { method: checked.method, ticket: checked.ticket, requiresIdCheck: true, holderNameChangedAt: checked.holderNameChangedAt, ...nik });
       }
 
       const method = lookup.kind === 'qr' ? 'QR' : 'MANUAL_CODE';
@@ -197,9 +209,22 @@ export class GateService {
         redeemedBy: staff.fullName,
         requiresIdCheck: ctx.requiresIdCheck,
         idChecked: input.idChecked === true,
+        ...nik,
       });
     });
 
+    if (nikMismatch) {
+      const { ticketId } = nikMismatch;
+      await this.audit.record({
+        actorId: staff.id,
+        actorRole: staff.role,
+        action: 'gate.nik_mismatch',
+        entityType: 'Ticket',
+        entityId: ticketId,
+        metadata: { eventId: input.eventId, nikEntry: input.nikEntry ?? 'MANUAL' },
+        ipAddress: ip,
+      });
+    }
     if (admitted) {
       const { ticketId, redemptionId } = admitted;
       await this.audit.record({
@@ -208,7 +233,17 @@ export class GateService {
         action: 'ticket.redeemed',
         entityType: 'Ticket',
         entityId: ticketId,
-        metadata: { eventId: input.eventId, method: outcome.method, redemptionId, idCheckRequired: outcome.requiresIdCheck ?? false, idChecked: outcome.idChecked ?? false, ...(outcome.idChecked && { idCheckMethod: input.idCheckMethod ?? 'VISUAL' }) },
+        metadata: {
+          eventId: input.eventId,
+          method: outcome.method,
+          redemptionId,
+          idCheckRequired: outcome.requiresIdCheck ?? false,
+          idChecked: outcome.idChecked ?? false,
+          ...(outcome.idChecked && { idCheckMethod: input.idCheckMethod ?? 'VISUAL' }),
+          // Whether the NIK matched and how it was entered; never the NIK itself.
+          ...(outcome.nikCheck && { nikCheck: outcome.nikCheck }),
+          ...(outcome.nikCheck === 'MATCH' && { nikEntry: input.nikEntry ?? 'MANUAL' }),
+        },
         ipAddress: ip,
       });
       // After commit: the on-chain redeem follows. A queue or chain outage never undoes the admission.
@@ -218,6 +253,20 @@ export class GateService {
   }
 
   // ---------- Internals ----------
+
+  /**
+   * The NIK step at an event that checks ID: compares the NIK staff read from the card with the
+   * holder's fingerprint. Holders without a NIK (tickets bought before NIKs were required) fall back
+   * to the name and photo check.
+   */
+  private nikStatus(ctx: TicketContext, nik: string | undefined): Pick<GateResult, 'nikCheck' | 'holderNikLast4'> {
+    if (!ctx.requiresIdCheck) return {};
+    if (!ctx.holderNikHmac) return { nikCheck: 'NOT_REGISTERED' };
+    const last4 = { holderNikLast4: ctx.holderNikLast4 ?? undefined };
+    if (!nik) return { nikCheck: 'REQUIRED', ...last4 };
+    const ok = /^\d{16}$/.test(nik) && this.nik.matches(nik, ctx.holderNikHmac);
+    return { nikCheck: ok ? 'MATCH' : 'MISMATCH', ...last4 };
+  }
 
   /** Gate staff may only act for events an administrator assigned to them. */
   private async assertPermitted(staff: SessionUser, eventId: string) {
@@ -270,6 +319,8 @@ export class GateService {
         tierName: ticketTiers.name,
         holderName: holder.fullName,
         holderNameChangedAt: holder.nameChangedAt,
+        holderNikHmac: holder.nikHmac,
+        holderNikLast4: holder.nikLast4,
         issuedAt: tickets.createdAt,
         paymentStatus: payments.status,
         orderStatus: orders.status,

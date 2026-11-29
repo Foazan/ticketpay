@@ -44,7 +44,54 @@ export interface Account {
   role: Role;
   nameChangedAt: string | null;
   createdAt: string;
+  /** Last four digits of the registered NIK, or null. The full NIK is never stored. */
+  nikLast4: string | null;
+  nikRegisteredAt: string | null;
 }
+
+// ---------- NIK (Indonesian national ID number) ----------
+
+/**
+ * Province codes used in NIKs. A NIK is 16 digits: province (2), regency (2), district (2), birth
+ * date DDMMYY with 40 added to the day for women, and a 4-digit sequence. The format can be checked;
+ * whether a NIK belongs to the person typing it cannot (that needs Dukcapil).
+ */
+const NIK_PROVINCES = new Set([11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 31, 32, 33, 34, 35, 36, 51, 52, 53, 61, 62, 63, 64, 65, 71, 72, 73, 74, 75, 76, 81, 82, 91, 92, 93, 94, 95, 96]);
+
+/** Digits only: "3573 0141 0101 0001" and "3573.0141.0101.0001" become "3573014101010001". */
+export const normalizeNik = (raw: string) => raw.replace(/[\s.\-]/g, '');
+
+/** Why a NIK is not well formed, or null when it is. */
+export function nikProblem(nik: string): string | null {
+  if (!/^\d{16}$/.test(nik)) return 'A NIK has exactly 16 digits';
+  const n = (from: number, len: number) => Number(nik.slice(from, from + len));
+  if (!NIK_PROVINCES.has(n(0, 2))) return 'The first two digits are not a province code';
+  if (n(2, 2) === 0 || n(4, 2) === 0) return 'The regency or district code is not valid';
+  const day = n(6, 2);
+  if (!((day >= 1 && day <= 31) || (day >= 41 && day <= 71))) return 'The birth date in the NIK is not valid';
+  const month = n(8, 2);
+  if (month < 1 || month > 12) return 'The birth date in the NIK is not valid';
+  if (n(12, 4) === 0) return 'The last four digits are not valid';
+  return null;
+}
+
+export const nikSchema = z
+  .string()
+  .max(40)
+  .transform(normalizeNik)
+  .superRefine((v, ctx) => {
+    const problem = nikProblem(v);
+    if (problem) ctx.addIssue({ code: 'custom', message: problem });
+  });
+
+export const registerNikSchema = z.object({
+  nik: nikSchema,
+  consent: z.literal(true, { message: 'Agree to how TicketPay uses your NIK' }),
+});
+export type RegisterNikInput = z.input<typeof registerNikSchema>;
+
+/** "•••• •••• •••• 0001": the only form in which a NIK is ever shown back. */
+export const maskNik = (last4: string) => `•••• •••• •••• ${last4}`;
 
 export const updateProfileSchema = z.object({
   fullName: z.string().trim().min(2, 'Use at least 2 characters').max(120),
@@ -201,7 +248,8 @@ export interface QuoteLine {
 }
 
 export interface Quote {
-  event: { id: string; slug: string; title: string; startAt: string; city: string; venue: string; posterPath: string };
+  /** requiresIdCheck: buying needs a registered NIK, checked against the KTP at the gate. */
+  event: { id: string; slug: string; title: string; startAt: string; city: string; venue: string; posterPath: string; requiresIdCheck: boolean };
   lines: QuoteLine[];
   subtotal: number;
   feeRateBps: number;
@@ -309,6 +357,10 @@ export const gateCheckSchema = z
     idChecked: z.boolean().optional(),
     /** Redeem only: how the ID was checked, for the audit log. The card itself never reaches the server. */
     idCheckMethod: z.enum(['VISUAL', 'OCR_MATCH', 'OCR_PARTIAL', 'OCR_NO_MATCH']).optional(),
+    /** The NIK on the card the visitor shows, read or typed by staff. Compared on the server, never stored. */
+    nik: z.string().max(40).transform(normalizeNik).optional(),
+    /** How staff entered that NIK, for the audit log. */
+    nikEntry: z.enum(['OCR', 'MANUAL']).optional(),
   })
   .refine((v) => Boolean(v.qr) !== Boolean(v.code), { message: 'Send either a scanned QR or a manual code, not both' });
 export type GateCheckInput = z.infer<typeof gateCheckSchema>;
@@ -330,6 +382,7 @@ export const GATE_OUTCOMES = [
   'CANCELLED',
   'OWNERSHIP_MISMATCH',
   'ID_CHECK_REQUIRED',
+  'NIK_MISMATCH',
 ] as const;
 export type GateOutcome = (typeof GATE_OUTCOMES)[number];
 
@@ -358,6 +411,14 @@ export interface GateResult {
   idChecked?: boolean;
   /** Set when the holder renamed their account after this ticket was bought: check the ID with extra care. */
   holderNameChangedAt?: string;
+  /**
+   * NIK check at an ID-check event. REQUIRED: the holder registered a NIK, so admission needs the NIK
+   * on their card; MATCH or MISMATCH once staff entered one; NOT_REGISTERED: no NIK on the account
+   * (a ticket bought before NIKs were required), so staff check the name and photo only.
+   */
+  nikCheck?: 'REQUIRED' | 'MATCH' | 'MISMATCH' | 'NOT_REGISTERED';
+  /** Last four digits of the holder's NIK, so staff can see which card is expected. */
+  holderNikLast4?: string;
 }
 
 // ---------- Organizer: events and tiers ----------

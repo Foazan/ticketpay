@@ -1,5 +1,5 @@
 // QR issuance and gate validation. Test matrix T15 to T19 and T22, plus event, permission and status checks.
-import { auditLogs, events, orders, ticketQrTokens, ticketRedemptions, ticketTiers, tickets } from '@ticketpay/database';
+import { DEMO_NIKS, auditLogs, events, orders, ticketQrTokens, ticketRedemptions, ticketTiers, tickets, users } from '@ticketpay/database';
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { PaymentsService } from '../src/payments/payments.service';
@@ -40,9 +40,9 @@ const qrFor = async (agent: Agent, ticketId: string) => {
   return res.body.qr as string;
 };
 
-/** Soundwave requires a photo ID check, so redeem confirms it unless a test says otherwise. */
+/** Soundwave checks ID, so redeem confirms the photo ID and gives the buyer's NIK unless a test says otherwise. */
 const check = (gate: Agent, action: 'validate' | 'redeem', body: Record<string, unknown>) =>
-  gate.post(`/v1/gate/${action}`).set(csrf).send(action === 'redeem' ? { idChecked: true, ...body } : body);
+  gate.post(`/v1/gate/${action}`).set(csrf).send(action === 'redeem' ? { idChecked: true, nik: DEMO_NIKS.buyer, ...body } : body);
 
 beforeAll(async () => {
   ctx = await bootTestApp();
@@ -176,7 +176,7 @@ describe('Gate validation', () => {
     expect((await agent.get(`/v1/tickets/${t.id}/qr`)).status).toBe(404);
     const newOwner = await ctx.login(BUYER2);
     const fresh = await qrFor(newOwner, t.id);
-    expect((await check(gate, 'redeem', { eventId: soundwaveId, qr: fresh })).body.outcome).toBe('ADMITTED');
+    expect((await check(gate, 'redeem', { eventId: soundwaveId, qr: fresh, nik: DEMO_NIKS.buyer2 })).body.outcome).toBe('ADMITTED');
   });
 
   it('T19: of simultaneous redemption requests, exactly one succeeds', async () => {
@@ -227,7 +227,9 @@ describe('Gate validation', () => {
       const { agent, tickets: [t] } = await buyTickets(BUYER);
       const gate = await ctx.login(GATE);
       const qr = await qrFor(agent, t.id);
-      expect((await check(gate, 'validate', { eventId: soundwaveId, qr })).body).toMatchObject({ outcome: 'VALID', requiresIdCheck: false });
+      const validated = await check(gate, 'validate', { eventId: soundwaveId, qr });
+      expect(validated.body).toMatchObject({ outcome: 'VALID', requiresIdCheck: false });
+      expect(validated.body.nikCheck).toBeUndefined(); // no NIK step either
       const res = await gate.post('/v1/gate/redeem').set(csrf).send({ eventId: soundwaveId, qr });
       expect(res.body).toMatchObject({ outcome: 'ADMITTED', requiresIdCheck: false, idChecked: false });
     } finally {
@@ -266,6 +268,53 @@ describe('Gate validation', () => {
     expect((await check(gate, 'redeem', { eventId: soundwaveId, qr })).body.outcome).toBe('NOT_PAID');
     expect(await ctx.db.select().from(ticketRedemptions).where(eq(ticketRedemptions.ticketId, t.id))).toHaveLength(0);
     await ctx.db.update(orders).set({ status: 'PAID' }).where(eq(orders.id, t.orderId));
+  });
+});
+
+describe('NIK check at the gate', () => {
+  it('asks for the holder NIK, refuses another card without consuming anything, and admits on a match', async () => {
+    const { agent, tickets: [t] } = await buyTickets(BUYER);
+    const gate = await ctx.login(GATE);
+    const qr = await qrFor(agent, t.id);
+
+    const asked = await check(gate, 'validate', { eventId: soundwaveId, qr });
+    expect(asked.body).toMatchObject({ outcome: 'VALID', nikCheck: 'REQUIRED', holderNikLast4: DEMO_NIKS.buyer.slice(-4) });
+    const wrongCard = await check(gate, 'validate', { eventId: soundwaveId, qr, nik: DEMO_NIKS.buyer2 });
+    expect(wrongCard.body).toMatchObject({ outcome: 'VALID', nikCheck: 'MISMATCH' });
+
+    // Photo ID confirmed but no NIK entered: not admitted.
+    const noNik = await gate.post('/v1/gate/redeem').set(csrf).send({ eventId: soundwaveId, qr, idChecked: true });
+    expect(noNik.body).toMatchObject({ outcome: 'ID_CHECK_REQUIRED', nikCheck: 'REQUIRED' });
+    // Someone else's card: refused, audited without the number, nothing consumed.
+    const refused = await check(gate, 'redeem', { eventId: soundwaveId, qr, nik: DEMO_NIKS.buyer2, nikEntry: 'OCR' });
+    expect(refused.body).toMatchObject({ outcome: 'NIK_MISMATCH', ok: false });
+    const [mismatch] = await ctx.db.select().from(auditLogs).where(and(eq(auditLogs.action, 'gate.nik_mismatch'), eq(auditLogs.entityId, t.id)));
+    expect(mismatch.metadata).toMatchObject({ nikEntry: 'OCR' });
+    expect(JSON.stringify(mismatch)).not.toContain(DEMO_NIKS.buyer2);
+    expect((await ctx.db.select().from(tickets).where(eq(tickets.id, t.id)))[0].status).toBe('ACTIVE');
+
+    // The holder's own card, typed with spaces as printed: admitted.
+    const spaced = DEMO_NIKS.buyer.replace(/(\d{4})(?=\d)/g, '$1 ');
+    const admitted = await check(gate, 'redeem', { eventId: soundwaveId, qr, nik: spaced, nikEntry: 'OCR' });
+    expect(admitted.body).toMatchObject({ outcome: 'ADMITTED', nikCheck: 'MATCH' });
+    const [audit] = await ctx.db.select().from(auditLogs).where(and(eq(auditLogs.action, 'ticket.redeemed'), eq(auditLogs.entityId, t.id)));
+    expect(audit.metadata).toMatchObject({ nikCheck: 'MATCH', nikEntry: 'OCR' });
+    expect(JSON.stringify(audit)).not.toContain(DEMO_NIKS.buyer);
+  });
+
+  it('falls back to the name and photo check for a holder without a registered NIK', async () => {
+    const { agent, tickets: [t] } = await buyTickets(BUYER);
+    const [buyer] = await ctx.db.select().from(users).where(eq(users.email, BUYER));
+    await ctx.db.update(users).set({ nikHmac: null, nikLast4: null }).where(eq(users.id, buyer.id));
+    try {
+      const gate = await ctx.login(GATE);
+      const qr = await qrFor(agent, t.id);
+      expect((await check(gate, 'validate', { eventId: soundwaveId, qr })).body).toMatchObject({ outcome: 'VALID', nikCheck: 'NOT_REGISTERED' });
+      const res = await gate.post('/v1/gate/redeem').set(csrf).send({ eventId: soundwaveId, qr, idChecked: true });
+      expect(res.body).toMatchObject({ outcome: 'ADMITTED', nikCheck: 'NOT_REGISTERED' });
+    } finally {
+      await ctx.db.update(users).set({ nikHmac: buyer.nikHmac, nikLast4: buyer.nikLast4 }).where(eq(users.id, buyer.id));
+    }
   });
 });
 

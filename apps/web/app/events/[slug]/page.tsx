@@ -59,7 +59,7 @@ export default async function EventDetailPage({ params }: { params: Promise<{ sl
         <section className="space-y-3">
           <h2 className="text-h3">About this event</h2>
           <p className="text-ink-secondary">{event.description}</p>
-          {event.requiresIdCheck && <p className="text-body-sm text-ink-secondary">Bring an ID: staff may check the ticket holder's name at the gate.</p>}
+          {event.requiresIdCheck && <p className="text-body-sm text-ink-secondary">This event checks ID: buying needs a NIK registered on your account, and gate staff check the name and NIK on your KTP.</p>}
         </section>
       </article>
       <div className="lg:sticky lg:top-8 lg:h-fit">

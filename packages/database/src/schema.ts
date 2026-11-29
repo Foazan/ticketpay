@@ -77,6 +77,11 @@ export const users = pgTable(
     nameChangedAt: ts(),
     // Bumped when the password changes: sessions signed with an older version stop working.
     sessionVersion: integer().notNull().default(0),
+    // The NIK is never stored: only a keyed fingerprint (HMAC-SHA256, see nik.ts), unique so one NIK
+    // can hold one account, and the last four digits to show back to the user and gate staff.
+    nikHmac: text().unique(),
+    nikLast4: text(),
+    nikRegisteredAt: ts(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     deletedAt: ts(),

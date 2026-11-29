@@ -2,10 +2,10 @@
 // The card texts imitate OCR output of a fictional KTP, misreads included.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareIdName, extractName } from './id-name-match';
+import { compareIdName, extractName, extractNik } from './id-name-match';
 
-const card = (name: string) =>
-  ['PROVINSI JAWA TIMUR', 'KOTA MALANG', 'NIK : 3573000000000001', `Nama : ${name}`, 'Tempat/Tgl Lahir : MALANG, 01-01-2001', 'Jenis Kelamin : PEREMPUAN'].join('\n');
+const card = (name: string, nikLine = 'NIK : 3573014101010001') =>
+  ['PROVINSI JAWA TIMUR', 'KOTA MALANG', nikLine, `Nama : ${name}`, 'Tempat/Tgl Lahir : MALANG, 01-01-2001', 'Jenis Kelamin : PEREMPUAN'].join('\n');
 
 const cases: [holder: string, text: string, outcome: string][] = [
   ['Rania Putri', card('RANIA PUTRI'), 'MATCH'],
@@ -31,3 +31,18 @@ test('only the name is extracted, never the ID number', () => {
   const r = compareIdName('Rania Putri', card('RANIA PUTRI'));
   assert.ok(!JSON.stringify(r).includes('3573'));
 });
+
+const nikCases: [label: string, text: string, nik: string | null][] = [
+  ['plain', card('RANIA PUTRI'), '3573014101010001'],
+  ['letters read for digits', card('RANIA PUTRI', 'NIK : 357301410IO1OOO1'), '3573014101010001'],
+  ['label misread, spaced digits', card('RANIA PUTRI', 'N1K: 3573 0141 0101 0001'), '3573014101010001'],
+  ['no label, found elsewhere', 'KOTA MALANG\n3573014101010001\nNama : RANIA', '3573014101010001'],
+  ['malformed (month 13)', card('RANIA PUTRI', 'NIK : 3573011513001234'), null],
+  ['too short', card('RANIA PUTRI', 'NIK : 35730141010100'), null],
+];
+
+for (const [label, text, nik] of nikCases) {
+  test(`extractNik: ${label}`, () => {
+    assert.equal(extractNik(text), nik);
+  });
+}

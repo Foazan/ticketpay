@@ -1,16 +1,18 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Inject, Ip, Patch, Post, Res } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, Inject, Ip, Patch, Post, Res } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { users } from '@ticketpay/database';
+import { events, tickets, users } from '@ticketpay/database';
 import {
   changePasswordSchema,
+  registerNikSchema,
   updateProfileSchema,
   type Account,
   type ChangePasswordInput,
+  type RegisterNikInput,
   type SessionUser,
   type UpdateProfileInput,
 } from '@ticketpay/shared';
 import * as argon2 from 'argon2';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { AuditService } from '../audit/audit.service';
 import { CurrentUser } from '../common/decorators';
@@ -18,7 +20,9 @@ import { ZodPipe } from '../common/zod.pipe';
 import { ENV } from '../config/config.module';
 import type { Env } from '../config/env';
 import { DB, type Database } from '../db/db.module';
+import { isUniqueViolation } from '../common/db-errors';
 import { AuthService, SESSION_COOKIE, SESSION_TTL_SECONDS } from './auth.service';
+import { NikService } from './nik.service';
 
 /**
  * The signed-in user's own account, for every role. Only ever acts on the session's user:
@@ -30,16 +34,32 @@ export class AccountController {
     @Inject(DB) private readonly db: Database,
     private readonly auth: AuthService,
     private readonly audit: AuditService,
+    private readonly nik: NikService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
   @Get()
   async get(@CurrentUser() user: SessionUser): Promise<Account> {
     const [row] = await this.db
-      .select({ id: users.id, email: users.email, fullName: users.fullName, phone: users.phone, role: users.role, nameChangedAt: users.nameChangedAt, createdAt: users.createdAt })
+      .select({
+        id: users.id,
+        email: users.email,
+        fullName: users.fullName,
+        phone: users.phone,
+        role: users.role,
+        nameChangedAt: users.nameChangedAt,
+        createdAt: users.createdAt,
+        nikLast4: users.nikLast4,
+        nikRegisteredAt: users.nikRegisteredAt,
+      })
       .from(users)
       .where(eq(users.id, user.id));
-    return { ...row, nameChangedAt: row.nameChangedAt?.toISOString() ?? null, createdAt: row.createdAt.toISOString() };
+    return {
+      ...row,
+      nameChangedAt: row.nameChangedAt?.toISOString() ?? null,
+      createdAt: row.createdAt.toISOString(),
+      nikRegisteredAt: row.nikRegisteredAt?.toISOString() ?? null,
+    };
   }
 
   /**
@@ -101,5 +121,58 @@ export class AccountController {
     });
     await this.audit.record({ actorId: user.id, actorRole: user.role, action: 'user.password_changed', entityType: 'User', entityId: user.id, ipAddress: ip });
     return { ok: true };
+  }
+
+  /**
+   * Registers the user's NIK, needed to buy tickets for events that check ID. Only a keyed fingerprint
+   * and the last four digits are stored; one NIK can belong to one account (the rule against
+   * scalpers using many accounts). The format is checked; ownership cannot be (that needs Dukcapil),
+   * which is why the gate compares the NIK on the physical card.
+   */
+  @Post('nik')
+  @HttpCode(200)
+  // Also limits probing whether a NIK is registered here (the duplicate answer says so).
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async registerNik(@CurrentUser() user: SessionUser, @Body(new ZodPipe(registerNikSchema)) body: RegisterNikInput, @Ip() ip: string): Promise<Account> {
+    const [current] = await this.db.select({ nikHmac: users.nikHmac }).from(users).where(eq(users.id, user.id));
+    if (current.nikHmac) throw new ConflictException('This account already has a NIK. Remove it first to register another.');
+    const nik = body.nik; // normalised and validated by the schema
+    try {
+      await this.db
+        .update(users)
+        .set({ nikHmac: this.nik.fingerprint(nik), nikLast4: nik.slice(-4), nikRegisteredAt: new Date() })
+        .where(eq(users.id, user.id));
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        await this.audit.record({ actorId: user.id, actorRole: user.role, action: 'user.nik_rejected_duplicate', entityType: 'User', entityId: user.id, metadata: { nikLast4: nik.slice(-4) }, ipAddress: ip });
+        throw new ConflictException('This NIK is already registered to another TicketPay account. One NIK can hold one account.');
+      }
+      throw err;
+    }
+    await this.audit.record({ actorId: user.id, actorRole: user.role, action: 'user.nik_registered', entityType: 'User', entityId: user.id, metadata: { nikLast4: nik.slice(-4) }, ipAddress: ip });
+    return this.get(user);
+  }
+
+  /**
+   * Removes the NIK (the user's right to erase it). Refused while the user holds unused tickets for an
+   * event that checks ID, because the gate needs it to admit them.
+   */
+  @Delete('nik')
+  async removeNik(@CurrentUser() user: SessionUser, @Ip() ip: string): Promise<Account> {
+    const [held] = await this.db
+      .select({ n: sql<number>`count(*)`.mapWith(Number) })
+      .from(tickets)
+      .innerJoin(events, eq(tickets.eventId, events.id))
+      .where(and(eq(tickets.ownerId, user.id), eq(tickets.status, 'ACTIVE'), eq(events.requiresIdCheck, true)));
+    if (held.n > 0) throw new ConflictException('You hold tickets for an event that checks ID. Your NIK is needed at the gate until they are used, cancelled or refunded.');
+    const removed = await this.db
+      .update(users)
+      .set({ nikHmac: null, nikLast4: null, nikRegisteredAt: null })
+      .where(and(eq(users.id, user.id), sql`${users.nikHmac} is not null`))
+      .returning({ id: users.id });
+    if (removed.length) {
+      await this.audit.record({ actorId: user.id, actorRole: user.role, action: 'user.nik_removed', entityType: 'User', entityId: user.id, ipAddress: ip });
+    }
+    return this.get(user);
   }
 }

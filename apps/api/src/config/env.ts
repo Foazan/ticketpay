@@ -26,6 +26,8 @@ const schema = z
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   REDIS_URL: z.string().default('redis://localhost:6379'),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters. Run "pnpm secrets" and paste the output into .env'),
+  // Key for NIK fingerprints (HMAC). Optional in development: derived from JWT_SECRET when unset.
+  NIK_HMAC_SECRET: z.string().min(32, 'NIK_HMAC_SECRET must be at least 32 characters. Run "pnpm secrets"').optional(),
   // Public base URL of this API, used in links sent to merchants (demo webhook receiver).
   API_PUBLIC_URL: z.string().url().optional(),
   WEBHOOK_SECRET_ENC_KEY: z.string().regex(hex64, 'WEBHOOK_SECRET_ENC_KEY must be 64 hex characters. Run "pnpm secrets" and paste the output into .env'),

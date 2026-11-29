@@ -14,6 +14,7 @@ export const TEST_ENV: Record<string, string> = {
   DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://ticketpay:ticketpay@localhost:5432/ticketpay_test',
   REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://localhost:6379/1',
   JWT_SECRET: 'test-secret-test-secret-test-secret-test-secret',
+  NIK_HMAC_SECRET: 'test-nik-secret-test-nik-secret-test-nik',
   WEBHOOK_SECRET_ENC_KEY: 'a'.repeat(64),
   PAYMENT_PROVIDER: 'mock',
   MIDTRANS_SERVER_KEY: '',
@@ -26,6 +27,17 @@ export const TEST_ENV: Record<string, string> = {
 };
 
 export const csrf = { [CSRF_HEADER]: CSRF_HEADER_VALUE };
+
+let nikSeq = Math.floor(Math.random() * 8000);
+/** A fresh, well-formed, fictional NIK (Malang, born 15 June 2000), unique within the run. */
+export const testNik = () => `357301150600${String(1000 + (++nikSeq % 8999))}`;
+
+/** Registers a fictional NIK on an account, as needed to buy tickets for events that check ID. */
+export async function registerNik(agent: ReturnType<typeof request.agent>, nik = testNik()) {
+  const res = await agent.post('/v1/account/nik').set(csrf).send({ nik, consent: true });
+  if (res.status !== 200) throw new Error(`NIK registration failed: ${res.status} ${JSON.stringify(res.body)}`);
+  return nik;
+}
 
 export interface TestContext {
   app: INestApplication;

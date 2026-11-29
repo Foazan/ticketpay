@@ -1,7 +1,7 @@
 import type { Account } from '@ticketpay/shared';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
-import { PasswordForm, ProfileForm } from '@/components/account-forms';
+import { NikForm, PasswordForm, ProfileForm } from '@/components/account-forms';
 import { serverFetch } from '@/lib/api';
 import { formatDate } from '@/lib/format';
 import { cookieHeader, getSession } from '@/lib/session';
@@ -31,6 +31,7 @@ export default async function AccountPage() {
         {account.role === 'ORGANIZER' && <p className="text-body-sm text-ink-secondary">Your business profile is under Dashboard, Settings.</p>}
       </div>
       <ProfileForm account={account} />
+      {account.role === 'BUYER' && <NikForm account={account} />}
       <PasswordForm />
     </div>
   );

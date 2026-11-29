@@ -1,6 +1,6 @@
 'use client';
 
-import type { GateOutcome, GateResult, IdCheckMethod } from '@ticketpay/shared';
+import { maskNik, normalizeNik, type GateOutcome, type GateResult, type IdCheckMethod } from '@ticketpay/shared';
 import clsx from 'clsx';
 import jsQR from 'jsqr';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -23,6 +23,7 @@ const TITLES: Record<GateOutcome, string> = {
   CANCELLED: 'Cancelled',
   OWNERSHIP_MISMATCH: 'Ownership check failed',
   ID_CHECK_REQUIRED: 'Check ID first',
+  NIK_MISMATCH: 'NIK does not match',
 };
 
 const tone = (r: GateResult) => (r.ok ? 'ok' : r.outcome === 'ALREADY_REDEEMED' || r.outcome === 'EXPIRED' || r.outcome === 'ID_CHECK_REQUIRED' ? 'warn' : 'bad');
@@ -72,10 +73,16 @@ export function GateScanner({
   const [idConfirmed, setIdConfirmed] = useState(false);
   // How staff checked the ID for the current ticket: by eye, or helped by reading the card.
   const [idCheckMethod, setIdCheckMethod] = useState<IdCheckMethod>('VISUAL');
+  // The NIK staff read from or typed off the card, once the server has compared it. Kept only for
+  // the admit request; never shown.
+  const [nik, setNik] = useState<{ value: string; entry: 'OCR' | 'MANUAL'; check: 'MATCH' | 'MISMATCH' } | null>(null);
+  const [nikTyped, setNikTyped] = useState('');
+  const [nikNote, setNikNote] = useState<string | null>(null);
+  const [nikBusy, setNikBusy] = useState(false);
   const [admitted, setAdmitted] = useState(initialAdmitted);
 
   const send = useCallback(
-    async (action: 'validate' | 'redeem', input: Input, id?: { idChecked: boolean; idCheckMethod: IdCheckMethod }) => {
+    async (action: 'validate' | 'redeem', input: Input, id?: { idChecked: boolean; idCheckMethod: IdCheckMethod; nik?: string; nikEntry?: 'OCR' | 'MANUAL' }) => {
       setBusy(true);
       setError(null);
       paused.current = true;
@@ -87,6 +94,9 @@ export function GateScanner({
         setPending(admissible(res.outcome) ? input : null);
         setIdConfirmed(false);
         setIdCheckMethod('VISUAL');
+        setNik(null);
+        setNikTyped('');
+        setNikNote(null);
         if (res.outcome === 'ADMITTED') setAdmitted((n) => n + 1);
         navigator.vibrate?.(res.ok ? 80 : [60, 60, 60]);
       } catch (err) {
@@ -105,8 +115,33 @@ export function GateScanner({
     setError(null);
     setIdConfirmed(false);
     setIdCheckMethod('VISUAL');
+    setNik(null);
+    setNikTyped('');
+    setNikNote(null);
     lastText.current = null;
     paused.current = false;
+  };
+
+  /** Asks the server whether the NIK on the card is the holder's. Nothing is admitted or stored. */
+  const checkNik = async (value: string, entry: 'OCR' | 'MANUAL') => {
+    if (!pending) return;
+    setNikBusy(true);
+    setNikNote(null);
+    try {
+      const res = await apiFetch<GateResult>('/v1/gate/validate', { method: 'POST', body: { eventId, ...pending, nik: value } });
+      if (res.outcome !== 'VALID') {
+        // The ticket changed meanwhile (the QR expired, another gate admitted it): show that instead.
+        setResult(res);
+        setPending(null);
+        return;
+      }
+      setNik({ value, entry, check: res.nikCheck === 'MATCH' ? 'MATCH' : 'MISMATCH' });
+      navigator.vibrate?.(res.nikCheck === 'MATCH' ? 80 : [60, 60, 60]);
+    } catch (err) {
+      setNikNote(err instanceof ApiError ? err.message : 'Could not reach the server.');
+    } finally {
+      setNikBusy(false);
+    }
   };
 
   // Camera and decode loop.
@@ -172,6 +207,8 @@ export function GateScanner({
   };
 
   const t = result ? tone(result) : null;
+  // The holder registered a NIK, so the card's NIK must match before admitting.
+  const nikNeeded = !!result && (result.nikCheck === 'REQUIRED' || result.nikCheck === 'MATCH' || result.nikCheck === 'MISMATCH');
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -309,7 +346,69 @@ export function GateScanner({
 
               {admissible(result.outcome) && pending && (
                 <div className="space-y-3">
-                  {checkId && result.ticket && <IdNameScan key={result.ticket.id} holderName={result.ticket.holderName} onResult={setIdCheckMethod} />}
+                  {checkId && result.ticket && (
+                    <IdNameScan
+                      key={result.ticket.id}
+                      holderName={result.ticket.holderName}
+                      onResult={setIdCheckMethod}
+                      onNik={
+                        nikNeeded
+                          ? (read) => {
+                              if (read) void checkNik(read, 'OCR');
+                              else setNikNote('The NIK could not be read from the photo. Type it below.');
+                            }
+                          : undefined
+                      }
+                    />
+                  )}
+                  {nikNeeded && (
+                    <div className="space-y-2 rounded-md border border-line bg-bg-surface p-3" data-nik-check={nik?.check ?? 'REQUIRED'}>
+                      <p className="text-label">NIK on the ID card</p>
+                      <p className="text-caption text-ink-secondary">
+                        The holder registered a NIK ending in <span className="font-mono">{result.holderNikLast4}</span>. Scan the card above, or type the NIK printed on it.
+                      </p>
+                      <form
+                        className="flex flex-wrap gap-2"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const typed = normalizeNik(nikTyped);
+                          if (!/^\d{16}$/.test(typed)) return setNikNote('A NIK has 16 digits.');
+                          void checkNik(typed, 'MANUAL');
+                        }}
+                      >
+                        <label htmlFor="gate-nik" className="sr-only">
+                          NIK on the card
+                        </label>
+                        <input
+                          id="gate-nik"
+                          value={nikTyped}
+                          onChange={(e) => setNikTyped(e.target.value)}
+                          inputMode="numeric"
+                          autoComplete="off"
+                          placeholder="16 digits"
+                          maxLength={22}
+                          className="min-w-0 flex-1 rounded-md border border-line px-3 py-2 font-mono tracking-wider"
+                        />
+                        <Button type="submit" variant="secondary" className="px-4 py-2" disabled={nikBusy || !nikTyped.trim()}>
+                          {nikBusy ? 'Checking…' : 'Check NIK'}
+                        </Button>
+                      </form>
+                      {nik?.check === 'MATCH' && (
+                        <p role="status" className="text-body-sm text-status-success">
+                          NIK matches the ticket holder ({maskNik(result.holderNikLast4 ?? '')}).
+                        </p>
+                      )}
+                      {nik?.check === 'MISMATCH' && (
+                        <p role="alert" className="text-body-sm text-status-danger">
+                          NIK does not match: this card is not the ticket holder&apos;s. Do not admit unless they show their own card.
+                        </p>
+                      )}
+                      {nikNote && <p className="text-caption text-ink-secondary">{nikNote}</p>}
+                    </div>
+                  )}
+                  {result.nikCheck === 'NOT_REGISTERED' && (
+                    <p className="text-caption text-ink-secondary">No NIK on this account (bought before NIKs were required): check the name and photo only.</p>
+                  )}
                   {checkId && result.ticket && (
                     <label className="flex items-start gap-3 text-body-sm">
                       <input type="checkbox" className="mt-1 h-4 w-4" checked={idConfirmed} onChange={(e) => setIdConfirmed(e.target.checked)} />
@@ -317,7 +416,17 @@ export function GateScanner({
                     </label>
                   )}
                   <div className="grid grid-cols-2 gap-3">
-                    <Button variant="accent" disabled={busy || (checkId && !idConfirmed)} onClick={() => void send('redeem', pending, checkId ? { idChecked: idConfirmed, idCheckMethod } : undefined)}>
+                    <Button
+                      variant="accent"
+                      disabled={busy || (checkId && !idConfirmed) || (nikNeeded && nik?.check !== 'MATCH')}
+                      onClick={() =>
+                        void send(
+                          'redeem',
+                          pending,
+                          checkId ? { idChecked: idConfirmed, idCheckMethod, ...(nik && { nik: nik.value, nikEntry: nik.entry }) } : undefined,
+                        )
+                      }
+                    >
                       {busy ? 'Admitting…' : 'Admit'}
                     </Button>
                     <Button variant="secondary" disabled={busy} onClick={reset}>

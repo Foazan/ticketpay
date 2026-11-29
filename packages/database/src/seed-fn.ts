@@ -3,6 +3,7 @@ import * as argon2 from 'argon2';
 import { sql } from 'drizzle-orm';
 import type { Database } from './client';
 import { encryptSecret, generateWebhookSecret } from './crypto';
+import { nikFingerprint, nikSecret } from './nik';
 import { eq } from 'drizzle-orm';
 import {
   eventCategories,
@@ -13,6 +14,9 @@ import {
   ticketTiers,
   users,
 } from './schema';
+
+/** Fictional NIKs of the demo buyers: Rania Putri (woman, so day + 40) and Bima Santoso. */
+export const DEMO_NIKS = { buyer: '3573014101010001', buyer2: '3573011203990002' } as const;
 
 /** Local development password shared by every demo account. Never use outside development. */
 export const DEMO_PASSWORD = 'TicketPay123!';
@@ -264,6 +268,15 @@ export async function seedDatabase(db: Database) {
 
   const buyer = await user('buyer@ticketpay.example', 'Rania Putri', 'BUYER', '081200001234');
   const buyer2 = await user('buyer2@ticketpay.example', 'Bima Santoso', 'BUYER', '081200005678');
+  // Fictional NIKs (well formed, belonging to no one), so the demo buyers can buy tickets for events
+  // that check ID. Only the fingerprint and last four digits are stored, as for real accounts.
+  const secret = nikSecret();
+  for (const [u, nik] of [[buyer, DEMO_NIKS.buyer], [buyer2, DEMO_NIKS.buyer2]] as const) {
+    await db
+      .update(users)
+      .set({ nikHmac: nikFingerprint(nik, secret), nikLast4: nik.slice(-4), nikRegisteredAt: new Date() })
+      .where(eq(users.id, u.id));
+  }
   const organizer = await user('organizer@ticketpay.example', 'Laras Wijaya', 'ORGANIZER', '081300001111');
   const organizer2 = await user('organizer2@ticketpay.example', 'Dewi Anggraini', 'ORGANIZER', '081300002222');
   const organizer3 = await user('organizer3@ticketpay.example', 'Yoga Hartono', 'ORGANIZER', '081300003333');
