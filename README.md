@@ -14,50 +14,50 @@ rotating QR validation, and organizer/admin management into a single system.
 
 ## Key Features
 
-### 🎟️ Digital Ticketing
-- Event catalog and event detail pages
-- Ticket categories and quota management
-- 15-minute ticket quota hold during checkout
-- Digital ticket issuance after successful payment
+- 🎟️ **Digital Ticketing** — Event catalog, ticket categories, quota management, and digital ticket issuance.
+- 💳 **Payment Facilitator** — Mock payment mode, Midtrans Sandbox, payment verification, ledger, and refunds.
+- ⛓️ **NFT Ticketing** — ERC-721 tickets with minting on Ethereum Sepolia or a local Hardhat chain.
+- 📱 **QR & Gate** — Rotating QR validation, manual ticket codes, single-use redemption, and ID verification.
+- 🏢 **Organizer Dashboard** — Event management, transactions, sales analytics, and reconciliation.
+- 🛡️ **Admin Dashboard** — Merchant approval, event moderation, payment monitoring, audit logs, and refunds.
 
-### 💳 Payment Facilitator
-- Mock payment mode for local development
-- Midtrans Snap Sandbox integration
-- Payment state machine
-- Idempotent payment processing
-- Verified payment webhooks
-- Transaction ledger and reconciliation
-- Simulated refund flow
+## Quick Start
 
-### ⛓️ NFT Ticketing
-- ERC-721 ticket smart contract
-- Non-transferable ticket design
-- Ticket minting after verified payment
-- Ethereum Sepolia or local Hardhat chain
-- On-chain ownership record
+### 1. Install Dependencies
 
-### 📱 QR & Gate
-- Rotating single-use QR
-- Camera-based QR scanner
-- Manual ticket code validation
-- Single-use ticket redemption
-- Photo ID verification
+```bash
+pnpm install
+```
 
-### 🏢 Organizer Dashboard
-- Event management
-- Ticket category management
-- Transaction monitoring
-- Sales analytics
-- Ledger and reconciliation
+### 2. Configure Environment
 
-### 🛡️ Admin Dashboard
-- Merchant approval and suspension
-- Event moderation
-- Payment monitoring
-- Service fee configuration
-- Webhook and blockchain monitoring
-- Audit logs
-- Simulated refunds
+```bash
+cp .env.example .env
+pnpm secrets
+```
+
+Copy the generated secrets into `.env`.
+
+### 3. Start Infrastructure
+
+```bash
+pnpm infra:up
+pnpm db:migrate
+pnpm db:seed
+```
+
+### 4. Run TicketPay
+
+```bash
+pnpm dev
+```
+
+Open the application at:
+
+- Web: `http://localhost:3000`
+- API: `http://localhost:4000`
+
+For a quick demo, use the available [Demo accounts](#demo-accounts).
                 
 ## Status
 
