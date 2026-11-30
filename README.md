@@ -178,3 +178,14 @@ Every variable is listed with its source in `.env.example`. Required: `DATABASE_
 ## Design
 
 Figma: https://www.figma.com/design/qUoVERB4BoDoqLEZCzsuIc. The Tailwind tokens in `apps/web/tailwind.config.ts` use the same names and values as the Figma variables.
+
+## Team
+
+Kelompok 1, Teknologi Blockchain dan Platform Keuangan Digital (TI-A)
+
+| Nama | NIM | Peran | Pembagian tugas |
+|---|---|---|---|
+| Jundi Muhammad Fauzan | 235150700111028 | Lead developer | Backend NestJS (payment facilitator, webhook, ledger, rekonsiliasi), smart contract ERC-721 dan integrasi Sepolia, QR dan gate, frontend Next.js, deploy ke URL publik |
+| Angeliani Junitaviana Herman | 245150700111021 | UI/UX dan presentasi | Desain Figma dan design system, uji tampilan hasil deploy di HP dan laptop, slide presentasi akhir |
+| Nadhira Rasya Alivia | 245150707111030 | Dokumen dan QA | Proposal, business case, Business Model Canvas, menjalankan skenario uji T1 sampai T24 dan mencatat hasilnya, dokumentasi pengguna |
+| Zanita Alya Khairunnisa | 245150707111019 | Demo dan riset | Skrip dan video demo, uji pembayaran sandbox, data dan akun demo, riset regulasi dan referensi |
