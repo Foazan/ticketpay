@@ -11,7 +11,8 @@
     "posters": "tsx src/posters.ts",
     "reset": "tsx src/reset.ts && tsx src/migrate.ts && tsx src/seed.ts",
     "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json"
+    "build": "tsc -p tsconfig.build.json",
+    "seed:if-empty": "tsx src/seed-if-empty.ts"
   },
   "dependencies": {
     "@paralleldrive/cuid2": "^2.2.2",

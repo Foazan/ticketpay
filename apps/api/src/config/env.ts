@@ -23,6 +23,16 @@ const schema = z
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   API_PORT: z.coerce.number().int().default(4000),
   WEB_ORIGIN: z.string().url().default('http://localhost:3000'),
+  // A hosted demo keeps the labelled demo tools (mock payment buttons, demo merchant webhook receiver)
+  // although NODE_ENV=production. Mock payments still need PAYMENT_PROVIDER=mock.
+  DEMO_TOOLS: z.enum(['true', 'false']).default('false'),
+  // Which proxies may report the visitor's address. 'loopback' (the web app on this machine) for local
+  // runs; a hop count such as 2 behind a hosting proxy (hosting proxy + web app). See docs/deploy.md.
+  TRUST_PROXY: z
+    .string()
+    .trim()
+    .default('loopback')
+    .transform((v) => (v === '' ? 'loopback' : /^\d+$/.test(v) ? Number(v) : v)),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   REDIS_URL: z.string().default('redis://localhost:6379'),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters. Run "pnpm secrets" and paste the output into .env'),

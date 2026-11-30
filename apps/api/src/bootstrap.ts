@@ -10,8 +10,9 @@ export function configureApp(app: INestApplication): void {
   const env = app.get<Env>(ENV);
   // In same-origin mode the web app forwards browser requests from this machine. Trusting only a
   // loopback proxy lets rate limits see each visitor's address from X-Forwarded-For, while a header
-  // sent by anyone else is ignored.
-  (app.getHttpAdapter().getInstance() as { set: (k: string, v: unknown) => void }).set('trust proxy', 'loopback');
+  // sent by anyone else is ignored. Behind a hosting proxy as well (Railway, Render), TRUST_PROXY
+  // counts the hops instead, so visitors do not all share the hosting proxy's address.
+  (app.getHttpAdapter().getInstance() as { set: (k: string, v: unknown) => void }).set('trust proxy', env.TRUST_PROXY);
   app.use(helmet());
   app.use(cookieParser());
   app.enableCors({

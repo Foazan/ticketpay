@@ -27,7 +27,7 @@ export interface ReceivedWebhook {
 }
 
 /**
- * Development-only routes. Disabled entirely when NODE_ENV=production.
+ * Development and demo routes. Disabled when NODE_ENV=production, unless DEMO_TOOLS=true (a hosted demo).
  * - Mock payment outcomes (only when PAYMENT_PROVIDER=mock): clearly labelled demo payments.
  * - A demo merchant webhook receiver that verifies the HMAC exactly as a merchant would.
  */
@@ -43,7 +43,7 @@ export class DevController {
   ) {}
 
   private assertDev() {
-    if (this.env.NODE_ENV === 'production') throw new NotFoundException();
+    if (this.env.NODE_ENV === 'production' && this.env.DEMO_TOOLS !== 'true') throw new NotFoundException();
   }
 
   @Roles('BUYER')

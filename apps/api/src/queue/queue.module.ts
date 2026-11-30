@@ -128,15 +128,25 @@ export class Queues implements OnApplicationShutdown {
   }
 }
 
+function redisHost(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+}
+
 @Global()
 @Module({
   providers: [
     {
       provide: REDIS,
       inject: [ENV],
-      // maxRetriesPerRequest: null is required by BullMQ workers.
+      // maxRetriesPerRequest: null is required by BullMQ workers. Private hosting networks (Railway's
+      // *.railway.internal) may publish only IPv6 addresses, which ioredis skips unless family is 0.
       useFactory: (env: Env) => {
-        const redis = new IORedis(env.REDIS_URL, { maxRetriesPerRequest: null, lazyConnect: false });
+        const privateHost = /\.internal$/i.test(redisHost(env.REDIS_URL));
+        const redis = new IORedis(env.REDIS_URL, { maxRetriesPerRequest: null, lazyConnect: false, ...(privateHost ? { family: 0 } : {}) });
         redis.on('error', (err) => redisError('connection', err));
         return redis;
       },

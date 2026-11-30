@@ -5,7 +5,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const PASSWORD = 'TicketPay123!';
+const PASSWORD = process.env.DEMO_PASSWORD || 'TicketPay123!';
 const csrf = { [CSRF_HEADER]: CSRF_HEADER_VALUE };
 const tag = () => Date.now().toString(36);
 

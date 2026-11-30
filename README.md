@@ -124,6 +124,8 @@ Browsers allow the camera only on HTTPS, so over plain http the gate scanner use
 
 The free ngrok address changes on each restart; repeat steps 2 and 3 when it does.
 
+**Hosted, without your computer:** deploy to Railway (one container plus PostgreSQL and Redis). Step by step in [docs/deploy.md](docs/deploy.md).
+
 ## Tests
 
 ```bash

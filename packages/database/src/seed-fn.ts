@@ -18,8 +18,11 @@ import {
 /** Fictional NIKs of the demo buyers: Rania Putri (woman, so day + 40) and Bima Santoso. */
 export const DEMO_NIKS = { buyer: '3573014101010001', buyer2: '3573011203990002' } as const;
 
-/** Local development password shared by every demo account. Never use outside development. */
-export const DEMO_PASSWORD = 'TicketPay123!';
+/**
+ * Password shared by every demo account. The default is public (it is in this repository), so a hosted
+ * demo sets DEMO_PASSWORD to something only the team knows.
+ */
+export const DEMO_PASSWORD = process.env.DEMO_PASSWORD?.trim() || 'TicketPay123!';
 
 export const DEMO_ACCOUNTS = [
   { role: 'BUYER', email: 'buyer@ticketpay.example', fullName: 'Rania Putri' },
@@ -249,8 +252,9 @@ export const slugify = (s: string) =>
 
 export const SEED_EVENTS = EVENTS.map((e) => ({ title: e.title, slug: slugify(e.title), category: e.category }));
 
-export async function seedDatabase(db: Database) {
-  if (process.env.NODE_ENV === 'production') throw new Error('Refusing to seed a production database.');
+export async function seedDatabase(db: Database, opts: { allowProduction?: boolean } = {}) {
+  // The seed truncates every table. A hosted demo seeds only an empty database (seed-if-empty.ts).
+  if (process.env.NODE_ENV === 'production' && !opts.allowProduction) throw new Error('Refusing to seed a production database.');
 
   // Start clean so the seed can be re-run.
   await db.execute(sql`

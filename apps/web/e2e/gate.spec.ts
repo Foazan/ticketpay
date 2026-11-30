@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import QRCode from 'qrcode';
 
 const API = process.env.API_URL ?? 'http://localhost:4000';
-const PASSWORD = 'TicketPay123!';
+const PASSWORD = process.env.DEMO_PASSWORD || 'TicketPay123!';
 const BUYER = 'buyer@ticketpay.example';
 const GATE = 'gate@ticketpay.example';
 const CSRF = { 'x-ticketpay-csrf': '1' };

@@ -2,7 +2,7 @@
 // publishing it and seeing it on sale in the marketplace.
 import { expect, test, type Page } from '@playwright/test';
 
-const PASSWORD = 'TicketPay123!';
+const PASSWORD = process.env.DEMO_PASSWORD || 'TicketPay123!';
 
 async function login(page: Page, email: string, next: string) {
   await page.goto(`/login?next=${encodeURIComponent(next)}`);

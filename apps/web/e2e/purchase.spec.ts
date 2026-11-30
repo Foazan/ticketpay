@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const BUYER = { email: 'buyer@ticketpay.example', password: 'TicketPay123!' };
+const BUYER = { email: 'buyer@ticketpay.example', password: process.env.DEMO_PASSWORD || 'TicketPay123!' };
 
 async function login(page: Page, next: string) {
   await page.goto(`/login?next=${encodeURIComponent(next)}`);
