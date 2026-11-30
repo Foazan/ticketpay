@@ -2,7 +2,7 @@ import type { EventDetail } from '@ticketpay/shared';
 import { CalendarDays, MapPin, User } from 'lucide-react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { cache, type ReactNode } from 'react';
 import { TierSelector } from '@/components/tier-selector';
 import { Badge } from '@/components/ui';
 import { ApiError, serverFetch } from '@/lib/api';
@@ -11,14 +11,15 @@ import { posterSrc } from '@/lib/media';
 
 export const dynamic = 'force-dynamic';
 
-async function load(slug: string): Promise<EventDetail> {
+/** Memoised per request, so the page title and the page itself share one API call. */
+const load = cache(async (slug: string): Promise<EventDetail> => {
   try {
     return await serverFetch<EventDetail>(`/v1/events/${encodeURIComponent(slug)}`);
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) notFound();
     throw err;
   }
-}
+});
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const event = await load((await params).slug);

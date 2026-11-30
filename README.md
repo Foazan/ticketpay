@@ -80,6 +80,8 @@ pnpm start              # API on :4000, web on :3000, same addresses and .env as
 
 The API keeps the `NODE_ENV` from `.env`, so the demo payment page and the Midtrans sandbox behave as under `pnpm dev`. Run `pnpm build` again after changing a `NEXT_PUBLIC_` variable. If `pnpm dev` stops responding, stop it, delete `apps/web/.next` and start it again.
 
+Reading the `pnpm dev` log: `Compiled / in 11.6s` is the one-time compile of that page (and of the shared layout, so the first page of a session is the slowest); later visits to it take a few hundred milliseconds. On Windows, compiles are several times faster with the project on an SSD and the project folder excluded from Microsoft Defender real-time scanning (Windows Security, Virus & threat protection, Exclusions).
+
 Tickets are off-chain only until you turn the chain on. To mint them as NFTs on a local chain with no accounts needed, see [docs/blockchain.md](docs/blockchain.md#running-it-locally-no-accounts-needed).
 
 **Updating from an earlier version:** pull, run `pnpm install`, make sure `.env` has `WEBHOOK_SECRET_ENC_KEY` (from `pnpm secrets`) and compare it with `.env.example` for new variables, then `pnpm db:migrate` and `pnpm db:seed`.
