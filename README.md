@@ -4,6 +4,61 @@ Digital event ticketing platform with an integrated Payment Facilitator and Ethe
 
 **Academic prototype.** Payments run in Midtrans Sandbox (or a labelled mock), tickets are recorded on the Ethereum Sepolia testnet, and no real funds are processed. TicketPay is not a licensed Payment Service Provider (PJP). All events, organizers and people in the seed data are fictional.
 
+## Project Overview
+
+TicketPay is a digital event ticketing platform designed to provide a secure
+and integrated ticket purchase experience for event attendees and organizers.
+
+The platform combines payment facilitation, NFT-based ticket ownership,
+rotating QR validation, and organizer/admin management into a single system.
+
+## Key Features
+
+### 🎟️ Digital Ticketing
+- Event catalog and event detail pages
+- Ticket categories and quota management
+- 15-minute ticket quota hold during checkout
+- Digital ticket issuance after successful payment
+
+### 💳 Payment Facilitator
+- Mock payment mode for local development
+- Midtrans Snap Sandbox integration
+- Payment state machine
+- Idempotent payment processing
+- Verified payment webhooks
+- Transaction ledger and reconciliation
+- Simulated refund flow
+
+### ⛓️ NFT Ticketing
+- ERC-721 ticket smart contract
+- Non-transferable ticket design
+- Ticket minting after verified payment
+- Ethereum Sepolia or local Hardhat chain
+- On-chain ownership record
+
+### 📱 QR & Gate
+- Rotating single-use QR
+- Camera-based QR scanner
+- Manual ticket code validation
+- Single-use ticket redemption
+- Photo ID verification
+
+### 🏢 Organizer Dashboard
+- Event management
+- Ticket category management
+- Transaction monitoring
+- Sales analytics
+- Ledger and reconciliation
+
+### 🛡️ Admin Dashboard
+- Merchant approval and suspension
+- Event moderation
+- Payment monitoring
+- Service fee configuration
+- Webhook and blockchain monitoring
+- Audit logs
+- Simulated refunds
+                
 ## Status
 
 Phases 2 (foundation), 3 (customer and organizer frontend), 4 (Payment Facilitator), 5 (NFT tickets), 6 (QR and gate) and 7 (organizer and admin dashboards) are done.
@@ -102,6 +157,8 @@ Password for all of them: `TicketPay123!` (local development only).
 | Administrator | admin@ticketpay.example | /admin |
 
 Also seeded: `buyer2@`, `organizer2@`, `organizer3@` (approved merchants), `organizer4@` (merchant pending approval) and `gate2@`, all `@ticketpay.example`.
+
+
 
 ## Opening TicketPay from another device
 
