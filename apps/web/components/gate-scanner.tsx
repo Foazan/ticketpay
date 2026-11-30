@@ -420,7 +420,11 @@ export function GateScanner({
                   {checkId && result.ticket && (
                     <label className="flex items-start gap-3 text-body-sm">
                       <input type="checkbox" className="mt-1 h-4 w-4" checked={idConfirmed} onChange={(e) => setIdConfirmed(e.target.checked)} />
-                      <span>I checked a photo ID and the name matches {result.ticket.holderName}.</span>
+                      <span>
+                        {nikNeeded
+                          ? 'I checked the photo on the ID card: it is the person in front of me.'
+                          : `I checked a photo ID and the name matches ${result.ticket.holderName}.`}
+                      </span>
                     </label>
                   )}
                   <div className="grid grid-cols-2 gap-3">
@@ -431,7 +435,9 @@ export function GateScanner({
                         void send(
                           'redeem',
                           pending,
-                          checkId ? { idChecked: idConfirmed, idCheckMethod, ...(nik && { nik: nik.value, nikEntry: nik.entry }) } : undefined,
+                          checkId
+                            ? { idChecked: idConfirmed, idCheckMethod: nikNeeded ? 'VISUAL' : idCheckMethod, ...(nik && { nik: nik.value, nikEntry: nik.entry }) }
+                            : undefined,
                         )
                       }
                     >

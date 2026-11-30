@@ -115,7 +115,7 @@ test('gate staff scan a QR with the camera, admit once, and a second scan is rej
     await expect(result(page)).toContainText('Regular');
     // Soundwave requires a photo ID check: Admit stays off until staff confirm it.
     await expect(page.getByRole('button', { name: 'Admit', exact: true })).toBeDisabled();
-    await page.getByLabel(/I checked a photo ID/).check();
+    await page.getByLabel(/^I checked/).check();
     // The buyer registered a NIK, so the one on their KTP must match too.
     await expect(page.getByRole('button', { name: 'Admit', exact: true })).toBeDisabled();
     await enterNik(page, '3573 0141 0101 0001', 'MATCH');
@@ -151,7 +151,7 @@ test('the manual code works without a camera, and the required ID check cannot b
   await expect(result(page)).toHaveAttribute('data-outcome', 'VALID');
   const admit = page.getByRole('button', { name: 'Admit', exact: true });
   await expect(admit).toBeDisabled();
-  await page.getByLabel(/I checked a photo ID/).check();
+  await page.getByLabel(/^I checked/).check();
   // Someone else's KTP: the NIK does not match and Admit stays off.
   await enterNik(page, NIK.bima, 'MISMATCH');
   await expect(admit).toBeDisabled();
@@ -193,7 +193,7 @@ async function idCardPhoto(page: Page, name: string, nik: string): Promise<Buffe
   return png;
 }
 
-test('gate staff scan the ID card: the name is read on the phone, the NIK is checked by the server', async ({ page }) => {
+test('gate staff scan the ID card: the phone reads the NIK, the server checks it, and the photo stays on the phone', async ({ page }) => {
   test.slow(); // the first read loads the OCR engine
   const [ticket] = await buyTickets(buyerApi, 1);
   await openScanner(page);
@@ -214,20 +214,19 @@ test('gate staff scan the ID card: the name is read on the phone, the NIK is che
     await expect(page.getByRole('dialog')).toHaveCount(0);
   };
 
-  // Someone else's card: the name and the NIK are both flagged.
+  // Someone else's card: the NIK is flagged. The holder registered a NIK, so names are not compared
+  // (OCR misreads them too often); the NIK is exact.
   await scanCard('Scan ID card', await idCardPhoto(page, 'BIMA SANTOSO', NIK.bima));
-  await expect(scan).toHaveAttribute('data-id-scan', 'NO_MATCH', { timeout: 90_000 });
-  await expect(scan.getByText('Name does not match')).toBeVisible();
-  await expect(page.locator('[data-nik-check]')).toHaveAttribute('data-nik-check', 'MISMATCH');
+  await expect(page.locator('[data-nik-check]')).toHaveAttribute('data-nik-check', 'MISMATCH', { timeout: 90_000 });
+  await expect(scan).toHaveAttribute('data-id-scan', 'nik-read');
+  await expect(scan.getByText(/Name (does not|partly)? ?match/)).toHaveCount(0);
 
-  // The holder's card: name and NIK match; the NIK itself is never shown, and staff still confirm.
+  // The holder's card: the NIK matches; it is never shown, and staff still check the photo.
   await scanCard('Scan again', await idCardPhoto(page, 'RANIA PUTRI', NIK.rania));
-  await expect(scan).toHaveAttribute('data-id-scan', 'MATCH', { timeout: 60_000 });
-  await expect(scan.getByText('RANIA PUTRI', { exact: true })).toBeVisible();
-  await expect(page.locator('[data-nik-check]')).toHaveAttribute('data-nik-check', 'MATCH');
+  await expect(page.locator('[data-nik-check]')).toHaveAttribute('data-nik-check', 'MATCH', { timeout: 60_000 });
   await expect(page.getByText(NIK.rania)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Admit', exact: true })).toBeDisabled();
-  await page.getByLabel(/I checked a photo ID/).check();
+  await page.getByLabel(/^I checked/).check();
   await page.getByRole('button', { name: 'Admit', exact: true }).click();
   await expect(result(page)).toHaveAttribute('data-outcome', 'ADMITTED');
 

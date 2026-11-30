@@ -20,11 +20,13 @@ const VIEW: Record<IdNameOutcome, { title: string; tone: string; advice: string 
 };
 
 /**
- * Help for the ID check: staff photograph the card and this phone reads it. The name is compared
- * with the ticket holder here and shown. The NIK, when `onNik` is given (the holder registered one),
- * is handed over for the server to compare with the holder's fingerprint; it is never shown. The
- * photo and the rest of the text are discarded at once. Staff still decide, and still compare the
- * photo with the person.
+ * Help for the ID check: staff photograph the card and this phone reads it.
+ *
+ * When the holder registered a NIK (`onNik` given), only the NIK matters: it is handed over for the
+ * server to compare with the holder's fingerprint and never shown. Names are not compared then, because
+ * OCR misreads them too often to be useful ("JUND MUHAMMAD ALLZ AS") and the NIK is exact.
+ * Otherwise the name is compared with the ticket holder here and the verdict shown.
+ * The photo and the rest of the text are discarded at once. Staff still compare the photo with the person.
  */
 export function IdNameScan({
   holderName,
@@ -40,7 +42,9 @@ export function IdNameScan({
   onCameraChange?: (open: boolean) => void;
 }) {
   const hydrated = useHydrated();
-  const [state, setState] = useState<{ kind: 'idle' } | { kind: 'reading'; progress: number } | { kind: 'done'; result: IdNameResult } | { kind: 'error'; message: string }>({ kind: 'idle' });
+  const [state, setState] = useState<
+    { kind: 'idle' } | { kind: 'reading'; progress: number } | { kind: 'done'; result: IdNameResult } | { kind: 'nik-read' } | { kind: 'error'; message: string }
+  >({ kind: 'idle' });
 
   // Release the OCR engine when the scanner page closes.
   useEffect(() => () => void closeIdReader(), []);
@@ -56,10 +60,15 @@ export function IdNameScan({
     setState({ kind: 'reading', progress: 0 });
     try {
       const read = await readIdCard(photo, { cropped: photo instanceof HTMLCanvasElement, onProgress: (p) => setState({ kind: 'reading', progress: p }) });
+      if (onNik) {
+        // The server compares the NIK; the scanner shows its answer.
+        setState({ kind: 'nik-read' });
+        onNik(read.nik);
+        return;
+      }
       const result = compareIdName(holderName, read.text);
       setState({ kind: 'done', result });
       onResult(METHOD[result.outcome]);
-      onNik?.(read.nik);
     } catch (err) {
       setState({ kind: 'error', message: err instanceof Error && err.name === 'IdPhotoError' ? err.message : 'The reader could not start on this device. Compare the name by eye.' });
       onResult('VISUAL');
@@ -76,7 +85,7 @@ export function IdNameScan({
           {state.kind === 'idle' ? (onNik ? 'Scan ID card' : 'Read name from ID card') : 'Scan again'}
         </Button>
         <span className="text-caption text-ink-secondary">
-          {onNik ? 'Reads the name and NIK.' : 'Optional.'} The photo is read on this phone, never uploaded or stored.
+          {onNik ? 'Reads the NIK.' : 'Optional.'} The photo is read on this phone, never uploaded or stored.
         </span>
       </div>
 
