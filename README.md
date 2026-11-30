@@ -71,6 +71,15 @@ pnpm dev                # API on http://localhost:4000, web on http://localhost:
 
 `pnpm db:reset` drops everything, migrates and seeds again.
 
+**Fast mode for demos and testing on phones.** `pnpm dev` compiles each page the first time it is opened (several seconds per page, more on Windows, and a dev server left running for days can slow down or stall). For a demo, build once and run the compiled app, where pages open in well under a second:
+
+```bash
+pnpm build              # after every git pull or code change
+pnpm start              # API on :4000, web on :3000, same addresses and .env as pnpm dev
+```
+
+The API keeps the `NODE_ENV` from `.env`, so the demo payment page and the Midtrans sandbox behave as under `pnpm dev`. Run `pnpm build` again after changing a `NEXT_PUBLIC_` variable. If `pnpm dev` stops responding, stop it, delete `apps/web/.next` and start it again.
+
 Tickets are off-chain only until you turn the chain on. To mint them as NFTs on a local chain with no accounts needed, see [docs/blockchain.md](docs/blockchain.md#running-it-locally-no-accounts-needed).
 
 **Updating from an earlier version:** pull, run `pnpm install`, make sure `.env` has `WEBHOOK_SECRET_ENC_KEY` (from `pnpm secrets`) and compare it with `.env.example` for new variables, then `pnpm db:migrate` and `pnpm db:seed`.
