@@ -4,6 +4,15 @@ import IORedis from 'ioredis';
 import { ENV } from '../config/config.module';
 import type { Env } from '../config/env';
 
+const redisLog = new Logger('Redis');
+let lastRedisError = 0;
+/** Logs Redis errors at most every 10 s: while Redis is down, ioredis retries and errors many times a second. */
+export function redisError(where: string, err: Error) {
+  if (Date.now() - lastRedisError < 10_000) return;
+  lastRedisError = Date.now();
+  redisLog.warn(`Redis ${where}: ${err.message}. Reconnecting; queued jobs wait until Redis is back.`);
+}
+
 export const REDIS = Symbol('REDIS');
 export const QUEUE_NAMES = { webhooks: 'merchant-webhooks', maintenance: 'maintenance', chain: 'chain' } as const;
 
@@ -22,6 +31,8 @@ export class Queues implements OnApplicationShutdown {
     this.webhooks = new Queue(QUEUE_NAMES.webhooks, { connection });
     this.maintenance = new Queue(QUEUE_NAMES.maintenance, { connection });
     this.chain = new Queue(QUEUE_NAMES.chain, { connection });
+    // An unhandled 'error' event would end the process; Redis reconnects on its own.
+    for (const q of [this.webhooks, this.maintenance, this.chain]) q.on('error', (err) => redisError(`queue ${q.name}`, err));
   }
 
   /** Queues the on-chain redeem for a ticket admitted at the gate. Runs after its mint, on the same queue. */
@@ -124,7 +135,11 @@ export class Queues implements OnApplicationShutdown {
       provide: REDIS,
       inject: [ENV],
       // maxRetriesPerRequest: null is required by BullMQ workers.
-      useFactory: (env: Env) => new IORedis(env.REDIS_URL, { maxRetriesPerRequest: null, lazyConnect: false }),
+      useFactory: (env: Env) => {
+        const redis = new IORedis(env.REDIS_URL, { maxRetriesPerRequest: null, lazyConnect: false });
+        redis.on('error', (err) => redisError('connection', err));
+        return redis;
+      },
     },
     Queues,
   ],

@@ -9,7 +9,7 @@ import type { Env } from '../config/env';
 import { DB, type Database } from '../db/db.module';
 import { GateService } from '../gate/gate.service';
 import { PaymentsService } from '../payments/payments.service';
-import { QUEUE_NAMES, Queues } from '../queue/queue.module';
+import { QUEUE_NAMES, Queues, redisError } from '../queue/queue.module';
 import { signWebhook } from './signing';
 
 class RetryableDeliveryError extends Error {}
@@ -38,6 +38,8 @@ export class WebhookWorker implements OnModuleInit, OnApplicationShutdown {
     // BullMQ does not close connections it was given, so they are tracked and closed on shutdown.
     const connection = this.queues.connection.duplicate({ maxRetriesPerRequest: null });
     const maintenanceConnection = this.queues.connection.duplicate({ maxRetriesPerRequest: null });
+    connection.on('error', (err) => redisError('webhook worker', err));
+    maintenanceConnection.on('error', (err) => redisError('maintenance worker', err));
     this.connections.push(connection, maintenanceConnection);
     this.workers.push(
       new Worker(QUEUE_NAMES.webhooks, (job: Job<{ deliveryId: string }>) => this.deliver(job.data.deliveryId, job.attemptsMade, job.opts.attempts ?? 1), {

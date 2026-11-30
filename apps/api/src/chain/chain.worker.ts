@@ -3,7 +3,7 @@ import { Worker, type Job } from 'bullmq';
 import type IORedis from 'ioredis';
 import { ENV } from '../config/config.module';
 import type { Env } from '../config/env';
-import { QUEUE_NAMES, Queues } from '../queue/queue.module';
+import { QUEUE_NAMES, Queues, redisError } from '../queue/queue.module';
 import { CancelService, NeedsOperatorError } from './cancel.service';
 import { ChainClient } from './chain.client';
 import { MintService } from './mint.service';
@@ -31,6 +31,7 @@ export class ChainWorker implements OnModuleInit, OnApplicationShutdown {
   onModuleInit() {
     if (this.env.RUN_WORKERS !== 'true' || !this.chain.config.enabled) return;
     this.connection = this.queues.connection.duplicate({ maxRetriesPerRequest: null });
+    this.connection.on('error', (err) => redisError('chain worker', err));
     this.worker = new Worker(QUEUE_NAMES.chain, (job: Job) => this.handle(job), { connection: this.connection, concurrency: 1 });
     this.worker.on('error', (err) => this.log.error(`Worker error: ${err.message}`));
     this.worker.on('failed', (job, err) => {

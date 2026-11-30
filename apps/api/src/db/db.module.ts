@@ -1,4 +1,4 @@
-import { Global, Inject, Injectable, Module, OnApplicationShutdown } from '@nestjs/common';
+import { Global, Inject, Injectable, Logger, Module, OnApplicationShutdown } from '@nestjs/common';
 import { createDatabase, type Database } from '@ticketpay/database';
 import type { Pool } from 'pg';
 import { ENV } from '../config/config.module';
@@ -19,7 +19,14 @@ class PoolCloser implements OnApplicationShutdown {
 @Global()
 @Module({
   providers: [
-    { provide: CONNECTION, inject: [ENV], useFactory: (env: Env) => createDatabase(env.DATABASE_URL) },
+    {
+      provide: CONNECTION,
+      inject: [ENV],
+      useFactory: (env: Env) => {
+        const log = new Logger('Database');
+        return createDatabase(env.DATABASE_URL, (err) => log.warn(`A database connection dropped (${err.message}); a new one is opened for the next query.`));
+      },
+    },
     { provide: DB, inject: [CONNECTION], useFactory: (c: { db: Database }) => c.db },
     { provide: POOL, inject: [CONNECTION], useFactory: (c: { pool: Pool }) => c.pool },
     PoolCloser,

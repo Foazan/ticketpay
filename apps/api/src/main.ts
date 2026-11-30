@@ -6,6 +6,12 @@ import { configureApp } from './bootstrap';
 import { ENV } from './config/config.module';
 import type { Env } from './config/env';
 
+// A promise rejected with nobody waiting (a background job, a timer) is a bug to fix, but it should
+// not take the whole API down with it, as Node does by default.
+process.on('unhandledRejection', (reason) => {
+  new Logger('TicketPay').error(`Unhandled promise rejection: ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`);
+});
+
 async function main() {
   // rawBody keeps the exact request bytes, needed to verify HMAC signatures.
   const app = await NestFactory.create(AppModule, { rawBody: true });
